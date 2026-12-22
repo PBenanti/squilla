@@ -2,6 +2,7 @@
 /* Due archivi con la stessa interfaccia: quello di prova vive nel browser, quello condiviso in Firestore. */
 import { esempi } from './esempi.js';
 
+export const SERVIZIO = ['briefing', 'servizio'];
 export const RACCOLTE = ['pratiche', 'decisioni', 'attivita', 'file', 'manuale', 'commenti', 'registro'];
 export const nuovoId = () => {
   const a = crypto.getRandomValues(new Uint8Array(15));
@@ -68,7 +69,7 @@ export class ArchivioCondiviso {
   }
   ascolta(raccolta, fn, errore) {
     const f = this.fb, c = f.collection(this.db, raccolta);
-    const q = raccolta === 'registro' ? f.query(c, f.orderBy('quando', 'desc'), f.limit(300)) : c;
+    const q = raccolta === 'registro' ? f.query(c, f.orderBy('quando', 'desc'), f.limit(300)) : raccolta === 'briefing' ? f.query(c, f.where('per', '==', this.ruolo)) : c;
     return f.onSnapshot(q, { includeMetadataChanges: false }, (s) => {
       const v = s.docs.map((d) => {
         const x = d.data({ serverTimestamps: 'estimate' });
@@ -92,6 +93,18 @@ export class ArchivioCondiviso {
     if (voce) b.set(f.doc(this.db, 'registro', nuovoId()), { ...voce, chi: this.ruolo, quando: f.serverTimestamp() });
     return b.commit();
   }
+  /* Avvisi ad app chiusa: registra questo dispositivo e restituisce il suo identificativo. */
+  async registraDispositivo(sw) {
+    const f = this.fb;
+    if (!(await f.isSupported())) throw Object.assign(new Error('non supportato'), { code: 'non-supportato' });
+    const m = f.getMessaging(this.app);
+    return new Promise((si, no) => {
+      const t = setTimeout(() => no(new Error('Il servizio di avvisi non risponde')), 25000);
+      const via = f.onRegistered(m, (id) => { clearTimeout(t); setTimeout(() => via?.()); si(id); });
+      f.register(m, { serviceWorkerRegistration: sw }).catch((e) => { clearTimeout(t); no(e); });
+    });
+  }
+  async togliDispositivo() { const f = this.fb; if (await f.isSupported()) await f.unregister(f.getMessaging(this.app)); }
   /* Chiede al server, non alla copia locale: evita che due dispositivi aprano due volte la stessa pratica. */
   async esiste(raccolta, id) { return (await this.fb.getDocFromServer(this.fb.doc(this.db, raccolta, id))).exists(); }
   /* Prova dal vivo delle regole: da account assistente questi due tentativi devono fallire. */

@@ -222,6 +222,21 @@ service cloud.firestore {
       allow read, write: if titolare();
     }
 
+    // Ognuno vede e gestisce soltanto i propri dispositivi.
+    match /dispositivi/{id} {
+      allow read, delete: if membro() && vecchio().ruolo == ruolo();
+      allow create: if membro() && nuovo().ruolo == ruolo();
+      allow update: if membro() && vecchio().ruolo == ruolo() && nuovo().ruolo == ruolo();
+    }
+    // Il briefing lo scrive il campanaro; ciascuno legge il proprio.
+    match /briefing/{id} {
+      allow read: if membro() && vecchio().per == ruolo();
+    }
+    match /servizio/{id} {
+      allow read: if membro();
+      allow create, update: if titolare() && id == 'impostazioni';
+    }
+
     // Il registro si può solo allungare.
     match /registro/{id} {
       allow read: if membro();
