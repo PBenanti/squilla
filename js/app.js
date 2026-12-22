@@ -59,7 +59,7 @@ function avviso(testo, { annulla, errore, vai } = {}) {
   const n = document.createElement('div');
   n.className = 'avviso' + (errore ? ' errore' : '');
   n.innerHTML = h`<span>${testo}</span>${annulla ? h`<button type="button" data-si>Annulla</button>` : ''}${vai ? h`<button type="button" data-si>Apri</button>` : ''}<button type="button" class="nudo" data-no aria-label="Chiudi">${icona('x')}</button>`;
-  $('#avvisi').append(n);
+  $('#avvisi').append(n); while ($('#avvisi').children.length > 3) $('#avvisi').firstChild.remove();
   const via = () => n.remove(), t = setTimeout(via, errore ? 9000 : 6500);
   n.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
@@ -1003,7 +1003,7 @@ function finestraCerca() {
   };
   const fai = (x) => { if (!x) return; FIN.close(); if (x.vai) location.hash = x.vai; else if (x.az) AZIONI[x.az]({ dataset: {} }); else x.fai(); };
   campo.oninput = mostra;
-  campo.onkeydown = (e) => { if (['ArrowDown', 'ArrowUp'].includes(e.key) && l.length) { e.preventDefault(); k = (k + (e.key === 'ArrowDown' ? 1 : l.length - 1)) % l.length; segna(true); } else if (e.key === 'Enter') { e.preventDefault(); fai(l[k]); } };
+  campo.onkeydown = (e) => { if (e.key === 'Escape') { e.preventDefault(); FIN.close(); } else if (['ArrowDown', 'ArrowUp'].includes(e.key) && l.length) { e.preventDefault(); k = (k + (e.key === 'ArrowDown' ? 1 : l.length - 1)) % l.length; segna(true); } else if (e.key === 'Enter') { e.preventDefault(); fai(l[k]); } };
   box.onclick = (e) => { const o = e.target.closest('[data-i]'); if (o) fai(l[+o.dataset.i]); };
   box.onmousemove = (e) => { const o = e.target.closest('[data-i]'); if (o && +o.dataset.i !== k) { k = +o.dataset.i; segna(); } };
   mostra(); if (!FIN.open) FIN.showModal(); campo.focus();
@@ -1369,7 +1369,7 @@ function finestraPratica(p0, bozza, fatto) {
 }
 function finestraDecisione(praticaId, d) {
   const p = praticaId && trova('pratiche', praticaId), pre = p && ['ricevuto', 'valutazione'].includes(p.stato);
-  finestra(d ? 'La questione' : 'Nuova questione', h`
+  finestra(d ? 'La questione' : S.ruolo === 'assistente' ? 'Chiedi una decisione' : 'Nuova questione', h`
     <label>Domanda<input name="domanda" required autofocus autocomplete="off" value="${d?.domanda || (pre ? `Accettiamo: ${p.titolo}?` : '')}"></label>
     <label>${S.ruolo === 'assistente' ? 'La mia proposta' : 'Elementi utili'}<textarea name="proposta" rows="4">${d?.proposta}</textarea></label>
     <div class="due"><label>Entro<input type="date" name="entro" value="${d?.entro}"></label><label>Pratica<select name="praticaId">${opzioni(elencoPratiche(), d?.praticaId || praticaId)}</select></label></div>
