@@ -27,6 +27,20 @@ export function esempi() {
       p3: { titolo: 'Seminario sui sistemi di decisione', tipo: 'lezione', stato: 'accettato', committente: 'Collegio San Severo (esempio)', contatto: 'Segreteria, 06 0000 000', luogo: 'Aula magna', inizio: g(1), ora: '15:00', oraFine: '17:00', compenso: 'A titolo gratuito', note: 'Trenta dottorandi. Hanno letto il materiale inviato la settimana scorsa.', ...base(A, 160) },
       p4: { titolo: 'Capitolo per il volume collettivo', tipo: 'scritto', stato: 'confermato', committente: 'Edizioni Ponte (esempio)', contatto: 'bozze@example.org', luogo: '', inizio: g(34), compenso: '', note: 'Dodici cartelle, note a piè di pagina.', ...base(T, 300) },
       p5: { titolo: 'Tavola rotonda a Lione', tipo: 'viaggio', stato: 'concluso', committente: 'Cercle des Alpes (esempio)', contatto: '', luogo: 'Lione', inizio: g(-9), fine: g(-8), compenso: 'Rimborso spese', note: '', ...base(A, 500) },
+      p6: { titolo: 'Convegno sulla cura', tipo: 'conferenza', stato: 'accettato', committente: 'Istituto Parco Nord (esempio)', contatto: 'Luca Ferri, convegno@example.org', luogo: 'Torino', inizio: g(12), ora: '10:00', oraFine: '12:00', compenso: 'Rimborso spese', note: '', ...base(A, 260) },
+      p7: { titolo: 'Lezione a Trieste', tipo: 'lezione', stato: 'concluso', committente: 'Scuola del Molo (esempio)', contatto: 'Sara Venier, scuola@example.org', luogo: 'Trieste', inizio: g(-60), compenso: 'Rimborso spese', note: '', ...base(A, 1900) },
+    },
+    tappe: {
+      t1: { praticaId: 'p6', mezzo: 'treno', da: 'Roma Termini', a: 'Torino Porta Nuova', data: g(11), ora: '14:10', oraFine: '18:32', codice: 'ESEMPIO1', nota: 'Carrozza 4, posto 12', ...base(A, 40) },
+      t2: { praticaId: 'p6', mezzo: 'alloggio', a: 'Albergo del Parco (esempio), Torino', data: g(11), dataFine: g(12), codice: 'ESEMPIO2', ...base(A, 40) },
+      t3: { praticaId: 'p6', mezzo: 'treno', da: 'Torino Porta Nuova', a: 'Roma Termini', data: g(12), ora: '17:00', oraFine: '21:20', codice: 'ESEMPIO1', ...base(A, 40) },
+      t4: { praticaId: 'p5', mezzo: 'volo', da: 'Roma Fiumicino', a: 'Lione', data: g(-9), ora: '09:40', oraFine: '11:15', ...base(A, 480) },
+      t5: { praticaId: 'p5', mezzo: 'volo', da: 'Lione', a: 'Roma Fiumicino', data: g(-8), ora: '18:05', oraFine: '19:40', ...base(A, 480) },
+    },
+    spese: {
+      s1: { praticaId: 'p5', titolo: 'Volo di andata e ritorno', genere: 'trasporto', data: g(-30), importo: 21450, valuta: 'EUR', rimborso: 'chiedere', ...base(A, 470) },
+      s2: { praticaId: 'p5', titolo: 'Taxi dall’aeroporto', genere: 'trasporto', data: g(-9), importo: 4800, valuta: 'EUR', rimborso: 'chiedere', ...base(T, 200) },
+      s3: { praticaId: 'p7', titolo: 'Treno per Trieste', genere: 'trasporto', data: g(-62), importo: 8990, valuta: 'EUR', rimborso: 'chiesto', chiestoIl: g(-41), ...base(A, 1000) },
     },
     decisioni: {
       d1: { domanda: 'Accettiamo il Festival di Valchiara?', proposta: 'Direi di sì: la sera prima è libera, il treno delle 14:05 arriva in tempo e il giorno dopo non ci sono lezioni.', praticaId: 'p1', entro: g(2), stato: 'attesa', accetta: true, risposta: '', ...base(A, 5) },
@@ -77,6 +91,7 @@ export function esempi() {
 export function geminiFinto(r) {
   const oggi = iso(new Date());
   if (r.tipo === 'invito') return { titolo: 'Dialoghi sul futuro (esempio)', tipo: 'conferenza', committente: 'Associazione Lucerna (esempio)', contatto: 'Elena Sarti, dialoghi@example.org', luogo: 'Biblioteca civica', inizio: piuGiorni(oggi, 40), fine: '', ora: '17:30', oraFine: '19:00', compenso: 'Rimborso delle spese', note: 'Chiedono un intervento di trenta minuti e una risposta entro dieci giorni.' };
+  if (r.tipo === 'viaggio') return { tappe: [{ mezzo: 'treno', da: 'Roma Termini', a: 'Bologna Centrale', data: piuGiorni(oggi, 20), ora: '08:05', dataFine: '', oraFine: '10:12', codice: 'PROVA7', nota: 'Carrozza 3, posto 7' }, { mezzo: 'treno', da: 'Bologna Centrale', a: 'Roma Termini', data: piuGiorni(oggi, 20), ora: '19:48', dataFine: '', oraFine: '21:59', codice: 'PROVA7', nota: '' }] };
   if (r.tipo === 'verbale') return { passi: [{ testo: 'Mandare la bozza del capitolo', responsabile: 'titolare', scadenza: piuGiorni(oggi, 9) }, { testo: 'Verificare le date di marzo con la libreria', responsabile: 'assistente', scadenza: '' }, { testo: 'Chiedere all’editore i tempi di stampa', responsabile: 'assistente', scadenza: '' }] };
   return { testo: 'Gentile dottoressa,\n\ngrazie per l’invito. Accetto volentieri e le chiedo di confermarmi [da completare: orario di inizio].\n\nUn cordiale saluto\n\nIl professore' };
 }

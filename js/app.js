@@ -1,9 +1,12 @@
 /* Squilla: Copyright (c) 2026 Paolo Benanti. Licenza PolyForm Noncommercial 1.0.0. Vedi LICENSE.md. */
 import * as D from './dominio.js';
-import { ArchivioProva, ArchivioCondiviso, RACCOLTE, SERVIZIO, nuovoId } from './archivio.js';
+import { ArchivioProva, ArchivioCondiviso, RACCOLTE, SERVIZIO, NUOVE, nuovoId } from './archivio.js';
 import { Google, AMBITI, AMBITI_POSTA, ETICHETTA, DaRicollegare } from './google.js';
 import * as M from './posta.js';
 import { preparaCampanaro, manifesto, VIVO, SCRIPT } from './campanaro.js';
+import { regole } from './regole.js';
+import * as V from './viaggi.js';
+import { bilancio, anniCon, SENZA_GIORNATE } from './bilancio.js';
 import { VERSIONE, piuNuova, pubblicata } from './versione.js';
 import { manualeIniziale, geminiFinto } from './esempi.js';
 import { SIMBOLI } from './simboli.js';
@@ -190,7 +193,7 @@ function segui() {
       S.pronte.add(r); disegna();
     }, (e) => {
       console.error(r, e);
-      if (e.code === 'permission-denied' && SERVIZIO.includes(r)) { S.regoleVecchie = true; return disegna(); }
+      if (e.code === 'permission-denied' && [...SERVIZIO, ...NUOVE].includes(r)) { S.regoleVecchie = true; return disegna(); }
       if (e.code === 'permission-denied') avviso(`Le regole dell’archivio non permettono di leggere “${r}”. Vanno pubblicate dalla console Firebase.`, { errore: true });
     }));
   }
@@ -377,11 +380,11 @@ const configura = () => h`<h1>Prima configurazione</h1>
   </form>`;
 const mostraRegole = () => h`<h1>Regole dell’archivio</h1>
   <p>Copi questo testo nella console Firebase, in Firestore, scheda Regole, e lo pubblichi. Senza questo passaggio nessuno dei due può entrare.</p>
-  <textarea class="codice" rows="12" readonly>${D.regole(config.titolare.email, config.assistente.email)}</textarea>
+  <textarea class="codice" rows="12" readonly>${regole(config.titolare.email, config.assistente.email)}</textarea>
   <div class="riga"><button class="b primo" data-az="copia-regole">Copia le regole</button><button class="b" data-az="prosegui">Fatto, vado all’accesso</button></div>`;
 
 /* ---------- navigazione ---------- */
-const PAGINE = [['oggi', 'Oggi', 'sun'], ['decisioni', 'Decisioni', 'bell'], ['pratiche', 'Pratiche', 'folder-open'], ['attivita', 'Attività', 'list-checks'], ['verbali', 'Verbali', 'message-circle'], ['manuale', 'Manuale', 'book-open'], ['registro', 'Registro', 'history'], ['impostazioni', 'Impostazioni', 'settings']];
+const PAGINE = [['oggi', 'Oggi', 'sun'], ['decisioni', 'Decisioni', 'bell'], ['pratiche', 'Pratiche', 'folder-open'], ['attivita', 'Attività', 'list-checks'], ['viaggi', 'Viaggi', 'plane'], ['verbali', 'Verbali', 'message-circle'], ['bilancio', 'Bilancio', 'chart-column'], ['manuale', 'Manuale', 'book-open'], ['registro', 'Registro', 'history'], ['impostazioni', 'Impostazioni', 'settings']];
 function naviga() {
   if (!S.ruolo) return;
   const [p, id] = location.hash.replace(/^#\//, '').split('/');
@@ -402,7 +405,7 @@ function quadro() {
   if (attivo && RADICE.contains(document.activeElement)) { try { sel = [document.activeElement.selectionStart, document.activeElement.selectionEnd]; } catch { /* campo senza selezione */ } }
   const n = daVedere().length, u = mieUrgenti().length;
   const voci = (l) => l.map(([k, t, i]) => h`<a href="#/${k}" ${new Html((S.pagina === k || (S.pagina === 'pratica' && k === 'pratiche') || (S.pagina === 'verbale' && k === 'verbali')) ? 'aria-current="page"' : '')}>${icona(i)}<span>${t}</span>${k === 'decisioni' && n ? h`<b class="conta">${n}</b>` : k === 'attivita' && u ? h`<b class="conta quieta">${u}</b>` : ''}</a>`);
-  const corpo = { oggi: vOggi, decisioni: vDecisioni, pratiche: vPratiche, pratica: vPratica, attivita: vAttivita, verbali: vVerbali, verbale: vVerbale, manuale: vManuale, registro: vRegistro, impostazioni: vImpostazioni }[S.pagina]();
+  const corpo = { oggi: vOggi, decisioni: vDecisioni, pratiche: vPratiche, pratica: vPratica, attivita: vAttivita, viaggi: vViaggi, bilancio: vBilancio, verbali: vVerbali, verbale: vVerbale, manuale: vManuale, registro: vRegistro, impostazioni: vImpostazioni }[S.pagina]();
   RADICE.innerHTML = h`<div class="telaio">
     <nav class="lato" aria-label="Sezioni"><a class="marchio" href="#/oggi"><img src="${self.SQUILLA_ICONE?.[n ? 'accesa' : 'spenta'] || (n ? 'icons/icona-notifica.svg' : 'icons/icona.svg')}" alt=""><span>Squilla</span></a>${voci(PAGINE)}
       <div class="chi">${icona('user')}<span>${nome(S.ruolo)}${self.SQUILLA_PROVA ? '' : h`<small>${aggiorna.nuova ? h`<button class="testo" data-az="ricarica">Aggiorna alla ${aggiorna.nuova}</button>` : `Versione ${VERSIONE}${aggiorna.esito === 'ok' ? ', aggiornata' : ''}`}</small>`}</span></div></nav>
@@ -411,7 +414,7 @@ function quadro() {
       <main>${corpo}</main>
     </div>
     <button class="nuova" data-az="nuova" aria-label="Nuova voce" title="Nuova voce (tasto N)">${icona('plus')}</button>
-    <nav class="fondo" aria-label="Sezioni">${voci(PAGINE.slice(0, 4))}<button data-az="altro" ${new Html(['verbali', 'verbale', 'manuale', 'registro', 'impostazioni'].includes(S.pagina) ? 'aria-current="page"' : '')}>${icona('menu')}<span>Altro</span></button></nav>
+    <nav class="fondo" aria-label="Sezioni">${voci(PAGINE.slice(0, 4))}<button data-az="altro" ${new Html(['viaggi', 'verbali', 'verbale', 'bilancio', 'manuale', 'registro', 'impostazioni'].includes(S.pagina) ? 'aria-current="page"' : '')}>${icona('menu')}<span>Altro</span></button></nav>
   </div>`;
   campi.forEach((v, id) => { const c = document.getElementById(id); if (c) typeof v === 'boolean' ? (c.checked = v) : (c.value = v); });
   const f = attivo && document.getElementById(attivo);
@@ -428,11 +431,18 @@ function giornata(g) {
   const gia = new Set(ev.map((e) => e.pratica).filter(Boolean));
   const pr = vivi('pratiche').filter((p) => p.inizio && p.stato !== 'rifiutato' && p.inizio <= g && (p.fine || p.inizio) >= g && !gia.has(p.id))
     .map((p) => ({ titolo: p.titolo, luogo: p.luogo, ora: p.inizio === g ? p.ora || '' : '', oraFine: p.oraFine || '', pratica: p.id, opzione: ['ricevuto', 'valutazione'].includes(p.stato) }));
-  return [...ev, ...pr].sort((a, b) => (a.ora || '').localeCompare(b.ora || ''));
+  const inAgenda = new Map(ev.map((e) => [e.id, e])), tp = [];
+  if (!S.regoleVecchie) for (const t of vivi('tappe')) {
+    const p = trova('pratiche', t.praticaId); if (!p || p.stato === 'rifiutato') continue;
+    const e = t.eventoId && inAgenda.get(t.eventoId);
+    if (e) e.pratica = p.id;
+    else if (t.data === g) tp.push({ titolo: V.titoloTappa(t), luogo: [t.codice && `codice ${t.codice}`, t.nota].filter(Boolean).join(', '), biglietto: true, ora: t.ora || '', oraFine: t.dataFine && t.dataFine > t.data ? '' : t.oraFine || '', pratica: p.id });
+  }
+  return [...ev, ...pr, ...tp].sort((a, b) => (a.ora || '').localeCompare(b.ora || ''));
 }
 const rigaGiornata = (e) => h`<li class="impegno ${e.opzione ? 'opzione' : ''}"><time>${e.ora || 'tutto il giorno'}${e.oraFine ? h`<small>${e.oraFine}</small>` : ''}</time><div>
   ${e.pratica ? h`<a href="#/pratica/${e.pratica}">${e.titolo}</a>` : e.url && url(e.url) ? h`<a href="${url(e.url)}" target="_blank" rel="noopener">${e.titolo}</a>` : h`<span>${e.titolo}</span>`}
-  ${e.opzione ? h`<em>da confermare</em>` : ''}${e.luogo ? h`<small>${icona('map-pin')}${e.luogo}</small>` : ''}${e.meet ? h`<small><a href="${url(e.meet)}" target="_blank" rel="noopener">Entra in Meet</a></small>` : ''}</div></li>`;
+  ${e.opzione ? h`<em>da confermare</em>` : ''}${e.luogo ? h`<small>${icona(e.biglietto ? 'receipt-text' : 'map-pin')}${e.luogo}</small>` : ''}${e.meet ? h`<small><a href="${url(e.meet)}" target="_blank" rel="noopener">Entra in Meet</a></small>` : ''}</div></li>`;
 
 const linkRegole = () => `https://console.firebase.google.com/project/${encodeURIComponent(config.firebase.projectId)}/firestore/rules`;
 const strisciaRegole = () => (S.regoleVecchie && S.ruolo === 'titolare' ? h`<div class="striscia"><span>Questa versione ha bisogno delle nuove regole dell’archivio: le copi, le pubblichi al posto delle precedenti e ricarichi.</span><span class="riga"><button class="b" data-az="copia-regole">Copia le regole</button><a class="b" href="${linkRegole()}" target="_blank" rel="noopener">Apri Firestore</a><button class="b" data-az="ricarica">Ricarica</button></span></div>` : '');
@@ -464,7 +474,7 @@ function vOggi() {
   const ricevute = S.ruolo === 'assistente' ? vivi('pratiche').filter((p) => p.stato === 'ricevuto') : [];
   const ora = new Date().getHours();
   return h`${testa(D.dataLunga(g)[0].toUpperCase() + D.dataLunga(g).slice(1), `${ora < 13 ? 'Buongiorno' : ora < 18 ? 'Buon pomeriggio' : 'Buonasera'}, ${nome(S.ruolo)}.`)}
-  ${vBriefing(g)}${vRichieste()}
+  ${vBriefing(g)}${vRichieste()}${strisciaRimborsi(g)}
   <form class="veloce" data-invio="veloce"><label class="muto" for="veloce">Nuova attività in una riga</label>${icona('plus')}
     <input id="veloce" name="riga" data-tieni autocomplete="off" placeholder="Chiamare la redazione domani alle 15 ${S.ruolo === 'titolare' ? '@assistente' : '@prof'}"><button class="b primo">Aggiungi</button></form>
   ${S.modo === 'condiviso' && S.ruolo === 'titolare' && google.pronto && (!postaAttiva() || S.errorePosta) && mem.leggi('posta') !== false ? h`<div class="striscia"><span>${S.errorePosta || 'Squilla può aprire una pratica dalle mail con l’etichetta “Squilla”.'}</span><span class="riga"><button class="b" data-az="collega-posta">${S.errorePosta ? 'Riprova' : 'Collega la posta'}</button>${S.errorePosta ? '' : h`<button class="testo" data-az="posta-no">Non ora</button>`}</span></div>` : ''}
@@ -578,6 +588,7 @@ function vPratica() {
       <section><h2>Decisioni</h2>${dec.map(cartaDecisione)}<button class="b" data-az="nuova-decisione" data-id="${p.id}">${icona('bell')}${S.ruolo === 'assistente' ? 'Chiedi una decisione' : 'Aggiungi una questione'}</button></section>
       <section><h2>Da fare</h2><ul class="attivita">${att.sort((a, b) => (a.stato === 'fatta') - (b.stato === 'fatta') || D.ordineAttivita(a, b)).map(rigaAttivita)}</ul>
         <form class="veloce" data-invio="veloce" data-id="${p.id}"><label class="muto" for="va-${p.id}">Nuova attività</label>${icona('plus')}<input id="va-${p.id}" name="riga" data-tieni autocomplete="off" placeholder="Aggiungi, per esempio: abstract entro venerdì"><button class="b">Aggiungi</button></form></section>
+      ${vViaggioPratica(p)}
     </div>
     <div>
       <section><h2>File</h2><ul class="file">${url(p.cartellaUrl) ? h`<li><a href="${url(p.cartellaUrl)}" target="_blank" rel="noopener">${icona('folder-open')}Cartella in Drive</a></li>` : ''}${file.map((f) => h`<li><a href="${url(f.url) || '#'}" target="_blank" rel="noopener">${icona('link')}${f.nome}</a><button class="nudo" data-az="archivia" data-r="file" data-id="${f.id}" aria-label="Togli ${f.nome}">${icona('x')}</button></li>`)}</ul>
@@ -655,8 +666,151 @@ function chiedi(dati) {
 }
 const scarta = (id) => scrivi([{ in: 'richieste', id, via: true }]);
 function vRichieste() {
-  const l = (S.dati.richieste || []).filter((r) => r.tipo !== 'verbale').sort((a, b) => b.creatoIl.localeCompare(a.creatoIl)), che = { invito: 'la pratica dal testo', risposta: 'la bozza di mail' };
-  return l.map((r) => h`<div class="striscia"><span>${r.stato === 'attesa' ? (Date.now() - new Date(r.creatoIl) > 6e5 ? `${motore()} non risponde da dieci minuti. Controlli il campanaro in Impostazioni.` : `${motore()} sta preparando ${che[r.tipo]}…`) : r.stato === 'errore' ? `${motore()} non è riuscito: ${r.errore}` : `${motore()} ha preparato ${che[r.tipo]}: va controllata.`}</span><span class="riga">${r.stato === 'fatta' ? h`<button class="b" data-az="apri-esito" data-id="${r.id}">Apri</button>` : ''}<button class="testo" data-az="scarta-esito" data-id="${r.id}">${r.stato === 'errore' ? 'Chiudi' : 'Scarta'}</button></span></div>`);
+  const l = (S.dati.richieste || []).filter((r) => r.tipo !== 'verbale').sort((a, b) => b.creatoIl.localeCompare(a.creatoIl)), che = { invito: 'la pratica dal testo', risposta: 'la bozza di mail', viaggio: 'le tappe del viaggio' };
+  return l.map((r) => h`<div class="striscia"><span>${r.stato === 'attesa' ? (Date.now() - new Date(r.creatoIl) > 6e5 ? `${motore()} non risponde da dieci minuti. Controlli il campanaro in Impostazioni.` : `${motore()} sta preparando ${che[r.tipo]}…`) : r.stato === 'errore' ? `${motore()} non è riuscito: ${r.errore}` : `${motore()} ha preparato ${che[r.tipo]}, da controllare.`}</span><span class="riga">${r.stato === 'fatta' ? h`<button class="b" data-az="apri-esito" data-id="${r.id}">Apri</button>` : ''}<button class="testo" data-az="scarta-esito" data-id="${r.id}">${r.stato === 'errore' ? 'Chiudi' : 'Scarta'}</button></span></div>`);
+}
+
+/* ---------- Viaggi, spese e rimborsi ---------- */
+const ICONE_TAPPA = { treno: 'train-front', volo: 'plane', auto: 'car', alloggio: 'bed', altro: 'map-pin' };
+const viaggiAttivi = () => !S.regoleVecchie;
+/* Le tappe da una prenotazione chiedono allo script della 0.5.0. */
+const leggePrenotazioni = () => geminiAttivo() && (S.modo === 'prova' || !piuNuova('0.5.0', stato()?.versione || ''));
+const diPratica = (r, id) => vivi(r).filter((x) => x.praticaId === id);
+function rigaTappa(t) {
+  const f = t.dataFine && t.dataFine > t.data, casa = t.mezzo === 'alloggio', fusi = t.fusoDa && t.fusoA && t.fusoDa !== t.fusoA;
+  const quando = casa ? `dal ${D.dataBreve(t.data)}${f ? ` al ${D.dataBreve(t.dataFine)}` : ''}` : `${D.dataLunga(t.data)}${t.ora ? `, ${t.ora}` : ''}${t.oraFine ? `–${t.oraFine}${f ? `, arrivo ${D.dataLunga(t.dataFine)}` : ''}${fusi ? ' (ore locali)' : ''}` : ''}`;
+  return h`<li class="tappa">${icona(ICONE_TAPPA[t.mezzo] || 'map-pin')}<button class="cosa" data-az="modifica-tappa" data-id="${t.id}"><span>${V.titoloTappa(t)}</span><small><b>${quando}</b>${t.codice ? h`<b>codice ${t.codice}</b>` : ''}${t.nota ? h`<b>${t.nota}</b>` : ''}</small></button>
+    ${t.data >= oggi() || t.eventoId ? h`<button class="nudo ${t.eventoId ? 'fatto' : ''}" data-az="tappa-agenda" data-id="${t.id}" aria-label="${t.eventoId ? 'Aggiorna in agenda' : 'Metti in agenda'}: ${V.titoloTappa(t)}" title="${t.eventoId ? 'In agenda. Prema per aggiornare' : 'Metti in agenda'}">${icona(t.eventoId ? 'check' : 'calendar-days')}</button>` : ''}</li>`;
+}
+function rigaSpesa(s) {
+  const tardi = V.fermo(s, oggi());
+  return h`<li class="tappa"><button class="cosa" data-az="modifica-spesa" data-id="${s.id}"><span>${s.titolo}</span><small><b>${D.dataBreve(s.data)}</b><b class="${tardi ? 'tardi' : ''}">${V.RIMBORSI[s.rimborso]}${s.rimborso === 'chiesto' && s.chiestoIl ? ` il ${D.dataBreve(s.chiestoIl)}` : ''}</b></small></button>
+    ${url(s.ricevutaUrl) ? h`<a class="nudo" href="${url(s.ricevutaUrl)}" target="_blank" rel="noopener" aria-label="Ricevuta: ${s.titolo}" title="Apri la ricevuta">${icona('receipt-text')}</a>` : ''}<strong class="importo">${V.importo(s.importo, s.valuta)}</strong></li>`;
+}
+function vViaggioPratica(p) {
+  if (!viaggiAttivi()) return '';
+  const t = diPratica('tappe', p.id).sort(V.ordineTappe), s = diPratica('spese', p.id).sort((a, b) => a.data.localeCompare(b.data));
+  return h`<section><h2>Viaggio</h2>${t.length ? h`<ul class="tappe">${t.map(rigaTappa)}</ul>` : ''}
+      <div class="riga"><button class="b" data-az="nuova-tappa" data-id="${p.id}">${icona('plus')}Aggiungi una tappa</button>${leggePrenotazioni() ? h`<button class="b" data-az="gemini-viaggio" data-id="${p.id}">${icona('receipt-text')}Tappe da una prenotazione</button>` : ''}</div></section>
+    <section><h2>Spese</h2>${s.length ? h`<ul class="tappe">${s.map(rigaSpesa)}</ul><p class="totale"><span>Totale</span><strong>${V.totali(s)}</strong></p>` : ''}
+      <div class="riga"><button class="b" data-az="nuova-spesa" data-id="${p.id}">${icona('plus')}Aggiungi una spesa</button>${s.some((x) => ['chiedere', 'chiesto'].includes(x.rimborso)) ? h`<a class="b" href="#/viaggi">Gestisci i rimborsi</a>` : ''}</div></section>`;
+}
+const praticheVive = () => vivi('pratiche').filter((p) => p.stato !== 'rifiutato');
+function rimborsi() {
+  return [...new Set(vivi('spese').filter((s) => ['chiedere', 'chiesto'].includes(s.rimborso)).map((s) => s.praticaId))].map((id) => trova('pratiche', id)).filter(Boolean)
+    .map((p) => ({ p, chiedere: diPratica('spese', p.id).filter((s) => s.rimborso === 'chiedere'), chiesto: diPratica('spese', p.id).filter((s) => s.rimborso === 'chiesto') }));
+}
+function strisciaRimborsi(g) {
+  if (S.ruolo !== 'assistente' || !viaggiAttivi()) return '';
+  const r = rimborsi(), n = r.filter((x) => x.chiedere.length && x.p.stato === 'concluso').length, lenti = r.filter((x) => x.chiesto.some((s) => V.fermo(s, g))).length;
+  if (!n && !lenti) return '';
+  return h`<div class="striscia"><span>Rimborsi: ${[n && `${n} da chiedere`, lenti && `${lenti} senza risposta da oltre ${V.ATTESA_RIMBORSO} giorni`].filter(Boolean).join(', ')}.</span><a class="b" href="#/viaggi">Apri</a></div>`;
+}
+function cartaRimborso({ p, chiedere, chiesto }) {
+  const dal = chiesto.map((s) => s.chiestoIl).filter(Boolean).sort()[0], giorni = dal ? D.giorniFra(dal, oggi()) : null, tardi = chiesto.some((s) => V.fermo(s, oggi()));
+  const parte = (l, testo, azioni) => (l.length ? h`<div class="rimborso"><p>${testo} <strong class="importo">${V.totali(l)}</strong> <small>${plurale(l.length, 'spesa', 'spese')}</small></p><div class="riga">${azioni}</div></div>` : '');
+  return h`<section class="carta"><h3><a href="#/pratica/${p.id}">${p.titolo}</a></h3>${p.committente ? h`<p class="contesto">${p.committente}</p>` : ''}
+    ${parte(chiedere, 'Da chiedere:', h`<button class="b" data-az="mail-rimborso" data-id="${p.id}" data-v="chiedere">${icona('mail')}Prepara la richiesta</button><button class="b" data-az="segna-rimborso" data-id="${p.id}" data-v="chiesto">${icona('check')}Segna come chiesto</button>`)}
+    ${parte(chiesto, giorni === null ? 'Chiesto:' : h`<span class="${tardi ? 'tardi' : ''}">Chiesto ${giorni === 0 ? 'oggi' : giorni === 1 ? 'ieri' : `da ${giorni} giorni`}:</span>`, h`<button class="b" data-az="segna-rimborso" data-id="${p.id}" data-v="ricevuto">${icona('check')}Segna come ricevuto</button><button class="b" data-az="mail-rimborso" data-id="${p.id}" data-v="chiesto">${icona('mail')}Prepara un sollecito</button>`)}</section>`;
+}
+function vViaggi() {
+  const testata = testa('Viaggi', 'Itinerari, spese e rimborsi. Tappe e spese si aggiungono dalla pratica.', self.SQUILLA_PROVA || !vivi('spese').length ? '' : h`<button class="b" data-az="csv-spese">${icona('download')}Scarica le spese</button>`);
+  if (!viaggiAttivi()) return h`${testata}${strisciaRegole() || vuoto('Questa sezione si attiva quando vengono pubblicate le nuove regole dell’archivio.')}`;
+  const g = oggi(), v = V.viaggiDi(praticheVive(), vivi('tappe')), poi = v.filter((x) => x.a >= g), prima = v.filter((x) => x.a < g).reverse(), r = rimborsi();
+  const carta = (x) => h`<section class="carta"><h3><a href="#/pratica/${x.p.id}">${x.p.titolo}</a></h3><p class="contesto">${x.da <= g && x.a >= g ? 'In corso, ' : ''}${D.dataBreve(x.da)}${x.a !== x.da ? ` – ${D.dataBreve(x.a)}` : ''}${['ricevuto', 'valutazione'].includes(x.p.stato) ? ', da confermare' : ''}</p><ul class="tappe">${x.tappe.map(rigaTappa)}</ul></section>`;
+  return h`${testata}<div class="pratica"><div><h2>Prossimi</h2>${poi.length ? poi.map(carta) : h`<p class="quieto">Nessun viaggio in programma.</p>`}
+    ${prima.length ? h`<details><summary>Viaggi passati (${prima.length})</summary>${prima.slice(0, 20).map(carta)}</details>` : ''}</div>
+    <div><h2>Rimborsi</h2>${r.length ? r.map(cartaRimborso) : h`<p class="quieto">Nessun rimborso aperto.</p>`}</div></div>`;
+}
+const fusi = () => { try { return Intl.supportedValuesOf('timeZone'); } catch { return []; } };
+function finestraTappa(praticaId, t) {
+  const qui = Intl.DateTimeFormat().resolvedOptions().timeZone, F = fusi(), altri = t?.fusoDa || t?.fusoA;
+  finestra(t ? 'Tappa' : 'Nuova tappa', h`
+    <div class="due"><label>Mezzo<select name="mezzo" autofocus>${opzioni(V.MEZZI, t?.mezzo || 'treno')}</select></label><label>Codice di prenotazione<input name="codice" autocomplete="off" value="${t?.codice}"></label></div>
+    <div class="due" data-luoghi><label data-solo="tragitto">Da<input name="da" value="${t?.da}"></label><label><span data-nome="a">A</span><input name="a" required value="${t?.a}"></label></div>
+    <div class="due"><label><span data-nome="data">Parte il</span><input type="date" name="data" required value="${t?.data || trova('pratiche', praticaId)?.inizio}"></label><label><span data-nome="ora">Alle</span><input type="time" name="ora" value="${t?.ora}"></label></div>
+    <div class="due"><label><span data-nome="dataFine">Arriva il, se è un altro giorno</span><input type="date" name="dataFine" value="${t?.dataFine}"></label><label><span data-nome="oraFine">Alle</span><input type="time" name="oraFine" value="${t?.oraFine}"></label></div>
+    <details data-solo="tragitto" ${new Html(altri ? 'open' : '')}><summary>Fusi orari diversi</summary><datalist id="fusi">${F.map((x) => h`<option value="${x}"></option>`)}</datalist><div class="due"><label>Alla partenza<input name="fusoDa" list="fusi" autocomplete="off" placeholder="${qui}" value="${t?.fusoDa}"></label><label>All’arrivo<input name="fusoA" list="fusi" autocomplete="off" placeholder="America/Los_Angeles" value="${t?.fusoA}"></label></div><p class="nota">Le ore restano quelle locali scritte sul biglietto. I fusi servono all’agenda.</p></details>
+    <label>Nota<input name="nota" value="${t?.nota}" placeholder="Carrozza, posto, terminal"></label>
+    ${t ? h`<button type="button" class="testo rosso" data-az="togli-tappa" data-id="${t.id}">Togli la tappa</button>` : ''}`, t ? 'Salva' : 'Aggiungi', (v, f) => {
+    const no = (k, m) => { const d = f[k].closest('details'); if (d) d.open = true; f[k].setCustomValidity(m); f.reportValidity(); f[k].oninput = () => f[k].setCustomValidity(''); return false; };
+    if (v.mezzo === 'alloggio') { v.da = ''; v.fusoDa = ''; v.fusoA = ''; }
+    for (const k of ['fusoDa', 'fusoA']) if (v[k] && F.length && !F.includes(v[k])) return no(k, 'Scelga un fuso dall’elenco.');
+    const stessoFuso = (v.fusoDa || qui) === (v.fusoA || v.fusoDa || qui);
+    if (v.dataFine && v.dataFine < v.data && (stessoFuso || v.mezzo === 'alloggio')) return no('dataFine', 'L’arrivo precede la partenza.');
+    if (v.mezzo !== 'alloggio' && stessoFuso && v.ora && v.oraFine && v.oraFine <= v.ora) { if (!v.dataFine) v.dataFine = D.piuGiorni(v.data, 1); else if (v.dataFine === v.data) return no('oraFine', 'L’arrivo precede la partenza.'); }
+    const id = t?.id || nuovoId(), dati = { ...v, praticaId };
+    scrivi([{ in: 'tappe', id, dati }], voce(t ? 'ha modificato la tappa' : 'ha aggiunto la tappa', V.titoloTappa(v), praticaId));
+    if (t?.eventoId) tappaInAgenda({ ...t, ...dati, id });
+    return true;
+  });
+  const f = $('form', FIN), nomi = { tragitto: { a: 'A', data: 'Parte il', ora: 'Alle', dataFine: 'Arriva il, se è un altro giorno', oraFine: 'Alle' }, casa: { a: 'Nome e indirizzo', data: 'Arrivo il', ora: 'Check-in dalle', dataFine: 'Partenza il', oraFine: 'Check-out entro le' } };
+  const adatta = () => { const casa = f.mezzo.value === 'alloggio'; f.querySelectorAll('[data-solo=tragitto]').forEach((x) => { x.hidden = casa; }); f.querySelector('[data-luoghi]').classList.toggle('uno', casa); f.querySelectorAll('[data-nome]').forEach((x) => { x.textContent = nomi[casa ? 'casa' : 'tragitto'][x.dataset.nome]; }); };
+  f.mezzo.onchange = adatta; adatta();
+}
+async function tappaInAgenda(t) {
+  const e = await conGoogle(() => google.salvaEvento(calendario(), t, false, Google.corpoTappa(t, V.titoloTappa(t)))); if (!e) return;
+  scrivi([{ in: 'tappe', id: t.id, dati: { eventoId: e.id } }], t.eventoId ? null : voce('ha messo in agenda', V.titoloTappa(t), t.praticaId));
+  avviso('Agenda aggiornata.'); caricaAgenda();
+}
+function finestraSpesa(praticaId, s) {
+  finestra(s ? 'Spesa' : 'Nuova spesa', h`
+    <label>Che cosa<input name="titolo" required autofocus autocomplete="off" value="${s?.titolo}" placeholder="Taxi dall’aeroporto"></label>
+    <div class="due"><label>Importo<input name="importo" required inputmode="decimal" autocomplete="off" value="${s ? (s.importo / 100).toFixed(2).replace('.', ',') : ''}" placeholder="45,90"></label><label>Valuta<select name="valuta">${opzioni(V.VALUTE, s?.valuta || 'EUR')}</select></label></div>
+    <div class="due"><label>Data<input type="date" name="data" required value="${s?.data || oggi()}"></label><label>Tipo<select name="genere">${opzioni(V.SPESE, s?.genere || 'trasporto')}</select></label></div>
+    <label>Rimborso<select name="rimborso">${opzioni(V.RIMBORSI, s?.rimborso || 'chiedere')}</select></label>
+    <label>${s?.ricevutaUrl ? 'Sostituisci la ricevuta' : 'Ricevuta'}<input type="file" name="ricevuta" accept="image/*,application/pdf"><small>Foto o PDF. Va nella cartella della pratica in Drive.</small></label>
+    ${s ? h`<button type="button" class="testo rosso" data-az="archivia" data-r="spese" data-id="${s.id}">Togli la spesa</button>` : ''}`, s ? 'Salva' : 'Aggiungi', (v, f) => {
+    const n = V.leggiImporto(v.importo);
+    if (!n) { f.importo.setCustomValidity('Scriva un importo, per esempio 45,90.'); f.reportValidity(); f.importo.oninput = () => f.importo.setCustomValidity(''); return false; }
+    const id = s?.id || nuovoId(), { ricevuta, ...dati } = v; dati.importo = n; dati.praticaId = praticaId;
+    if (v.rimborso === 'chiesto' && !s?.chiestoIl) dati.chiestoIl = oggi();
+    if (v.rimborso === 'chiedere') dati.chiestoIl = '';
+    dati.ricevutoIl = v.rimborso === 'ricevuto' ? s?.ricevutoIl || oggi() : '';
+    scrivi([{ in: 'spese', id, dati }], voce(s ? 'ha modificato la spesa' : 'ha aggiunto la spesa', `${v.titolo}, ${V.importo(n, v.valuta)}`, praticaId));
+    if (ricevuta?.size) caricaRicevuta(id, praticaId, ricevuta, `${v.data} ${v.titolo}`);
+    return true;
+  });
+}
+async function caricaRicevuta(id, praticaId, file, titolo) {
+  const p = trova('pratiche', praticaId), est = (file.name.match(/\.[a-z0-9]{2,5}$/i) || [''])[0];
+  const r = await conGoogle(async () => {
+    let cartella = p.cartellaId;
+    if (!cartella) {
+      const c = await google.creaCartella([p.inizio, p.titolo].filter(Boolean).join(' '), config[altro()].email); cartella = c.id;
+      scrivi([{ in: 'pratiche', id: praticaId, dati: { cartellaId: c.id, cartellaUrl: c.url } }], voce('ha creato la cartella', p.titolo, praticaId));
+    }
+    try { return await google.carica(new File([file], `Ricevuta ${titolo.replace(/[\\/:*?"<>|]/g, ' ')}${est}`, { type: file.type }), cartella); }
+    catch (x) { if ([403, 404].includes(x.stato)) throw new Error('la cartella è stata creata dall’altro account. La spesa è salvata; la ricevuta va aggiunta da Drive'); throw x; }
+  });
+  if (r) { scrivi([{ in: 'spese', id, dati: { ricevutaUrl: r.webViewLink } }]); avviso('Ricevuta caricata.'); }
+}
+function segnaRimborso(id, a) {
+  const da = a === 'chiesto' ? 'chiedere' : 'chiesto', l = diPratica('spese', id).filter((s) => s.rimborso === da), p = trova('pratiche', id); if (!l.length) return;
+  scrivi(l.map((s) => ({ in: 'spese', id: s.id, dati: { rimborso: a, ...(a === 'chiesto' ? { chiestoIl: oggi() } : { ricevutoIl: oggi() }) } })), voce(a === 'chiesto' ? 'ha chiesto il rimborso' : 'ha ricevuto il rimborso', `${p.titolo}, ${V.totali(l)}`, id));
+  avviso(a === 'chiesto' ? 'Rimborsi segnati come chiesti.' : 'Rimborsi segnati come ricevuti.', { annulla: () => scrivi(l.map((s) => ({ in: 'spese', id: s.id, dati: { rimborso: da, chiestoIl: s.chiestoIl || '', ricevutoIl: '' } })), voce('ha annullato il passaggio del rimborso', p.titolo, id)) });
+}
+function mailRimborso(id, stato0) {
+  const p = trova('pratiche', id), l = diPratica('spese', id).filter((s) => s.rimborso === stato0), firma = vivi('manuale').find((x) => x.categoria === 'firma')?.testo;
+  finestraRisposta(id, null, M.riempi(V.testoRimborso(p, l, stato0 === 'chiesto', firma), p));
+}
+
+/* ---------- Bilancio ---------- */
+function vBilancio() {
+  const tutte = S.dati.pratiche || [], anni = anniCon(tutte, oggi()), anno = anni.includes(S.anno) ? S.anno : oggi().slice(0, 4);
+  const b = bilancio({ pratiche: tutte, decisioni: S.dati.decisioni || [], tappe: S.regoleVecchie ? [] : S.dati.tappe || [], anno }), nomiMese = Array.from({ length: 12 }, (_, i) => new Date(2026, i, 1).toLocaleDateString('it-IT', { month: 'long' }));
+  const maxT = Math.max(1, ...b.tipi.map((t) => t.impegni)), maxM = Math.max(1, ...b.mesi.map((m) => m.giornate));
+  const barra = (n, max) => h`<span class="barra"><i style="width:${(n / max * 100).toFixed(1)}%"></i></span>`;
+  const spese = S.regoleVecchie ? [] : vivi('spese').filter((s) => s.data.startsWith(anno)), aperte = spese.filter((s) => ['chiedere', 'chiesto'].includes(s.rimborso));
+  const dato = (n, t) => h`<div><dt>${t}</dt><dd>${n}</dd></div>`, gg = (n) => (n === 1 ? '1 giornata' : `${n} giornate`);
+  return h`${testa('Bilancio', 'Quanto spazio occupano gli impegni accettati, compresi quelli già in programma.', h`<label class="muto" for="anno">Anno</label><select id="anno" data-cambia="anno">${anni.map((a) => h`<option ${new Html(a === anno ? 'selected' : '')}>${a}</option>`)}</select>`)}
+  <dl class="cifre">${dato(b.impegni, b.impegni === 1 ? 'impegno accettato' : 'impegni accettati')}${dato(b.giornate, b.giornate === 1 ? 'giornata occupata' : 'giornate occupate')}${dato(b.fuori, b.fuori === 1 ? 'giorno in viaggio' : 'giorni in viaggio')}</dl>
+  <div class="pratica"><div>
+    <section class="carta"><h2>Mese per mese</h2><table class="barre"><thead class="muto"><tr><th>Mese</th><th>Grafico</th><th>Giornate</th></tr></thead><tbody>${b.mesi.map((m, i) => h`<tr class="${m.giornate || m.impegni ? '' : 'zero'}"><th scope="row">${nomiMese[i]}</th><td aria-hidden="true">${barra(m.giornate, maxM)}</td><td>${gg(m.giornate)}</td></tr>`)}</tbody></table></section>
+    <section class="carta"><h2>Per tipo</h2>${b.tipi.length ? h`<table class="barre"><thead class="muto"><tr><th>Tipo</th><th>Grafico</th><th>Impegni</th></tr></thead><tbody>${b.tipi.map((t) => h`<tr><th scope="row">${D.TIPI[t.tipo]}</th><td aria-hidden="true">${barra(t.impegni, maxT)}</td><td>${t.impegni}<small>${SENZA_GIORNATE.includes(t.tipo) ? '' : gg(t.giornate)}</small></td></tr>`)}</tbody></table>` : h`<p class="quieto">Nessun impegno accettato in questo anno.</p>`}</section></div>
+    <div><section class="carta"><h2>Richieste aperte nel ${anno}</h2><dl>${dato(b.arrivate, 'In tutto')}${dato(b.accettate, 'Accettate')}${dato(b.rifiutate, 'Rifiutate')}${dato(b.sospese, 'In sospeso')}</dl>${b.risposta ? h`<p class="contesto">Tempo di risposta alle decisioni: metà entro ${b.risposta.mediana === 0 ? 'il giorno stesso' : `${String(b.risposta.mediana).replace('.', ',')} ${b.risposta.mediana === 1 ? 'giorno' : 'giorni'}`} (${b.risposta.su} ${b.risposta.su === 1 ? 'risposta' : 'risposte'}).</p>` : ''}</section>
+      ${spese.length ? h`<section class="carta"><h2>Spese del ${anno}</h2><dl>${dato(V.totali(spese), 'Sostenute')}${aperte.length ? dato(V.totali(aperte), 'Ancora da rientrare') : ''}</dl></section>` : ''}
+      <p class="nota">Conta le pratiche accettate, confermate o concluse che hanno una data, anche archiviate. Testi e progetti non occupano giornate. Un giorno con due impegni vale una giornata. I giorni in viaggio vanno dalla prima all’ultima tappa.</p></div></div>`;
 }
 
 /* ---------- Attività ---------- */
@@ -815,19 +969,33 @@ function finestraRisposta(praticaId, d, bozza, fatto) {
   };
 }
 function finestraGemini(tipo, praticaId) {
-  const invito = tipo === 'invito';
-  finestra(invito ? 'Pratica da un testo' : `Bozza con ${motore()}`, h`${invito ? '' : h`<label>Che cosa vuole dire<textarea name="istruzione" rows="3" required autofocus placeholder="Accetto, chiedo di spostare l’inizio alle 18 e di avere le domande in anticipo"></textarea></label>`}
-    <label>${invito ? 'Testo dell’invito' : 'Mail ricevuta, se serve'}<textarea name="testo" rows="${invito ? 10 : 6}" ${new Html(invito ? 'required autofocus' : '')} placeholder="${invito ? 'Incolli qui la mail o il messaggio' : 'Facoltativo: la incolli da Gmail'}"></textarea></label>
-    <p class="nota">Il testo passa per ${motore()} e viene cancellato da Squilla appena letto. ${invito ? 'Prima di creare la pratica potrà correggere ogni campo.' : 'La mail non parte: la bozza torna qui da controllare.'}</p>`, `Chiedi a ${motore()}`, (v) => { chiedi({ tipo, testo: (v.testo || '').slice(0, 30000), istruzione: v.istruzione || '', praticaId: praticaId || '' }); });
+  const viaggio = tipo === 'viaggio', invito = tipo === 'invito' || viaggio;
+  finestra(viaggio ? 'Tappe da una prenotazione' : invito ? 'Pratica da un testo' : `Bozza con ${motore()}`, h`${invito ? '' : h`<label>Che cosa vuole dire<textarea name="istruzione" rows="3" required autofocus placeholder="Accetto, chiedo di spostare l’inizio alle 18 e di avere le domande in anticipo"></textarea></label>`}
+    <label>${viaggio ? 'Testo della prenotazione' : invito ? 'Testo dell’invito' : 'Mail ricevuta, se serve'}<textarea name="testo" rows="${invito ? 10 : 6}" ${new Html(invito ? 'required autofocus' : '')} placeholder="${invito ? 'Incolli qui la mail o il messaggio' : 'Facoltativo: la incolli da Gmail'}"></textarea></label>
+    <p class="nota">Il testo passa per ${motore()} e viene cancellato da Squilla appena letto. ${viaggio ? 'Tolga prima i numeri di documento e di carta: non servono. Le tappe torneranno qui da controllare.' : invito ? 'Prima di creare la pratica potrà correggere ogni campo.' : 'La mail non parte: la bozza torna qui da controllare.'}</p>`, `Chiedi a ${motore()}`, (v) => { chiedi({ tipo, testo: (v.testo || '').slice(0, 30000), istruzione: v.istruzione || '', praticaId: praticaId || '' }); });
 }
 function apriEsito(id) {
   const r = trova('richieste', id), via = () => scarta(id);
+  if (r.tipo === 'viaggio') {
+    const l = r.esito.tappe, p = trova('pratiche', r.praticaId);
+    if (!p) { avviso('La pratica non esiste più.'); return via(); }
+    return finestra(`Tappe per “${p.titolo}”`, h`<p class="nota">Le confronti con la prenotazione. Dopo l’aggiunta ogni tappa si può correggere.</p><ul class="proposte">${l.map((t, i) => h`<li><input type="checkbox" name="si${i}" id="tp${i}" checked><label for="tp${i}">${V.titoloTappa(t)}<small>${D.dataBreve(t.data)}${t.ora ? `, ${t.ora}` : ''}${t.oraFine || t.dataFine ? ` – ${[t.dataFine && t.dataFine !== t.data && D.dataBreve(t.dataFine), t.oraFine].filter(Boolean).join(', ')}` : ''}${t.codice ? `, codice ${t.codice}` : ''}${t.nota ? `, ${t.nota}` : ''}</small></label></li>`)}</ul>`, 'Aggiungi le tappe scelte', (v) => {
+      const scelte = l.filter((_, i) => v[`si${i}`]); via();
+      if (scelte.length) scrivi(scelte.map((t) => ({ in: 'tappe', id: nuovoId(), dati: { ...t, praticaId: p.id } })), voce('ha aggiunto al viaggio', plurale(scelte.length, 'tappa', 'tappe'), p.id));
+      location.hash = `#/pratica/${p.id}`;
+    });
+  }
   if (r.tipo === 'invito') finestraPratica(null, r.esito, via); else finestraRisposta(r.praticaId, null, r.esito.testo, via);
 }
 const conferma = (t, testo, tasto, fatto) => finestra(t, h`<p>${testo}</p>`, tasto, () => { fatto(); });
 async function copia(t, detto) {
   try { await navigator.clipboard.writeText(t); avviso(detto); }
   catch { finestra('Copi il testo', h`<textarea class="codice" rows="10" readonly>${t}</textarea>`, 'Fatto', () => {}); $('textarea', FIN).select(); }
+}
+
+function scaricaFile(testo, tipo, nomeFile) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([testo], { type: tipo }));
+  a.download = nomeFile; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
 /* ---------- azioni ---------- */
@@ -847,6 +1015,16 @@ const AZIONI = {
   'nuova-pratica'() { finestraPratica(); }, 'modifica-pratica'(b) { finestraPratica(trova('pratiche', b.dataset.id)); },
   'nuova-decisione'(b) { finestraDecisione(b.dataset.id || (S.pagina === 'pratica' ? S.id : '')); }, riproponi(b) { const d = trova('decisioni', b.dataset.id); d.bozza ? finestraRisposta(d.praticaId, d) : finestraDecisione(d.praticaId, d); },
   'nuova-risposta'(b) { finestraRisposta(b.dataset.id); }, approva(b) { approva(trova('decisioni', b.dataset.id), b.dataset.v); },
+  'nuova-tappa'(b) { finestraTappa(b.dataset.id); }, 'modifica-tappa'(b) { const t = trova('tappe', b.dataset.id); finestraTappa(t.praticaId, t); }, 'tappa-agenda'(b) { tappaInAgenda(trova('tappe', b.dataset.id)); },
+  async 'togli-tappa'(b) {
+    const t = trova('tappe', b.dataset.id), n = V.titoloTappa(t); if (FIN.open) FIN.close();
+    if (t.eventoId && !await conGoogle(async () => { await google.togliEvento(calendario(), t.eventoId); return true; })) return avviso('La tappa è ancora in agenda, quindi non l’ho tolta.', { errore: true });
+    scrivi([{ in: 'tappe', id: t.id, dati: { archiviata: true, eventoId: '' } }], voce('ha tolto la tappa', n, t.praticaId)); if (t.eventoId) caricaAgenda();
+    avviso(`Tolta: ${n}`, { annulla: () => scrivi([{ in: 'tappe', id: t.id, dati: { archiviata: false } }], voce('ha ripristinato', n, t.praticaId)) });
+  },
+  'nuova-spesa'(b) { finestraSpesa(b.dataset.id); }, 'modifica-spesa'(b) { const s = trova('spese', b.dataset.id); finestraSpesa(s.praticaId, s); },
+  'segna-rimborso'(b) { segnaRimborso(b.dataset.id, b.dataset.v); }, 'mail-rimborso'(b) { mailRimborso(b.dataset.id, b.dataset.v); }, 'gemini-viaggio'(b) { finestraGemini('viaggio', b.dataset.id); },
+  'csv-spese'() { scaricaFile(V.csvSpese(vivi('spese'), (id) => trova('pratiche', id)?.titolo || ''), 'text/csv;charset=utf-8', `squilla-spese-${oggi()}.csv`); },
   'gemini-invito'() { finestraGemini('invito'); }, 'gemini-risposta'(b) { finestraGemini('risposta', b.dataset.id); }, 'apri-esito'(b) { apriEsito(b.dataset.id); }, 'scarta-esito'(b) { scarta(b.dataset.id); },
   'gemini-verbale'(b) { (S.dati.richieste || []).filter((r) => r.verbaleId === b.dataset.id).forEach((r) => scarta(r.id)); chiedi({ tipo: 'verbale', verbaleId: b.dataset.id }); },
   'condividi-verbale'(b) { const v = trova('verbali', b.dataset.id); scrivi([{ in: 'verbali', id: v.id, dati: { condiviso: !v.condiviso } }], v.condiviso ? null : voce('ha condiviso un verbale', v.titolo, v.praticaId)); avviso(v.condiviso ? 'Ora lo vede solo lei.' : `${nome('assistente')} può leggere questo verbale.`); },
@@ -870,9 +1048,9 @@ const AZIONI = {
   ripristina(b) { scrivi([{ in: 'pratiche', id: b.dataset.id, dati: { archiviata: false } }], voce('ha ripristinato', trova('pratiche', b.dataset.id).titolo, b.dataset.id)); },
   'cancella-pratica'(b) {
     const id = b.dataset.id, p = trova('pratiche', id);
-    conferma('Cancellare la pratica?', `“${p.titolo}” sparirà con decisioni, attività, scambi e note collegate. I file in Drive e l’evento in agenda restano dove sono. L’operazione non si può annullare.`, 'Cancella per sempre', () => {
+    conferma('Cancellare la pratica?', `“${p.titolo}” sparirà con decisioni, attività, tappe, spese, scambi e note collegate. I file in Drive e l’evento in agenda restano dove sono. L’operazione non si può annullare.`, 'Cancella per sempre', () => {
       const ops = [p.postaThread ? { in: 'pratiche', id, sostituisci: true, dati: { cancellata: true, archiviata: true, postaThread: p.postaThread } } : { in: 'pratiche', id, via: true }];
-      for (const r of ['decisioni', 'attivita', 'file', 'commenti']) (S.dati[r] || []).filter((x) => x.praticaId === id).forEach((x) => ops.push({ in: r, id: x.id, via: true }));
+      for (const r of ['decisioni', 'attivita', 'file', 'commenti', ...(S.regoleVecchie ? [] : NUOVE)]) (S.dati[r] || []).filter((x) => x.praticaId === id).forEach((x) => ops.push({ in: r, id: x.id, via: true }));
       if (trova('riservate', id)) ops.push({ in: 'riservate', id, via: true });
       scrivi(ops, voce('ha cancellato la pratica', p.titolo)); location.hash = '#/pratiche';
     });
@@ -898,12 +1076,12 @@ const AZIONI = {
     finestra('Aggiungi un collegamento', h`<label>Indirizzo<input name="url" type="url" required autofocus placeholder="https://"></label><label>Nome<input name="nome" required></label>`, 'Aggiungi', (v) => { scrivi([{ in: 'file', id: nuovoId(), dati: { ...v, praticaId: id } }], voce('ha aggiunto il file', v.nome, id)); });
   },
   tema(b) { mem.scrivi('tema', b.dataset.v); document.documentElement.dataset.tema = b.dataset.v; disegna(); },
-  notifiche: attivaPush, 'ferma-push': fermaPush, ricarica() { location.reload(); },
+  notifiche: attivaPush, 'ferma-push': fermaPush,
   'briefing-letto'() { mem.scrivi('briefingLetto', oggi()); disegna(); },
   async 'copia-campanaro'() { try { copia(await preparaCampanaro(config, SCRIPT), 'Script copiato.'); } catch { avviso('Lo script non si scarica: controlli la connessione.', { errore: true }); } },
   async 'copia-manifesto'() { try { copia(await manifesto(), 'Manifest copiato.'); } catch { avviso('Il manifest non si scarica: controlli la connessione.', { errore: true }); } },
   'prova-suono'() { const p = mem.leggi('suono'); mem.scrivi('suono', true); suona(); mem.scrivi('suono', p); },
-  'copia-regole'() { copia(D.regole(config.titolare.email, config.assistente.email), 'Regole copiate.'); },
+  'copia-regole'() { copia(regole(config.titolare.email, config.assistente.email), 'Regole copiate.'); },
   'copia-codice'() { copia(D.creaCodice(config), 'Codice copiato.'); }, 'copia-link'() { copia(`${location.origin}${location.pathname}#collega=${D.creaCodice(config)}`, 'Indirizzo copiato.'); },
   async verifica() {
     const r = await archivio.verificaProtezione().catch(() => null);
@@ -911,9 +1089,7 @@ const AZIONI = {
     avviso(r.riservate && r.cancellazione ? 'Protezione attiva: entrambi i tentativi sono stati respinti.' : 'Attenzione: le regole dell’archivio non sono quelle di Squilla. Vanno pubblicate di nuovo.', { errore: !(r.riservate && r.cancellazione) });
   },
   esporta() {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'Squilla', versione: VERSIONE, esportatoIl: new Date().toISOString(), dati: S.dati }, null, 2)], { type: 'application/json' }));
-    a.download = `squilla-${oggi()}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    scaricaFile(JSON.stringify({ app: 'Squilla', versione: VERSIONE, esportatoIl: new Date().toISOString(), dati: S.dati }, null, 2), 'application/json', `squilla-${oggi()}.json`);
   },
   azzera() { conferma('Rimettere i dati di esempio?', 'Le modifiche fatte durante la prova andranno perse.', 'Rimetti', () => archivio.azzera()); },
 };
@@ -954,6 +1130,7 @@ document.addEventListener('submit', (e) => {
 document.addEventListener('change', async (e) => {
   const c = e.target, k = c.dataset.cambia;
   if (k === 'stato') cambiaStato(c.dataset.id, c.value);
+  if (k === 'anno') { S.anno = c.value; disegna(); }
   if (k === 'suono') mem.scrivi('suono', c.checked);
   if (k === 'carica') {
     const p = trova('pratiche', c.dataset.id);

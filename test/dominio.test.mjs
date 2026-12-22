@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { regole } from '../js/regole.js';
 import assert from 'node:assert/strict';
 import * as D from '../js/dominio.js';
 const O = '2026-12-22'; // martedì
@@ -37,6 +38,6 @@ test('codice di collegamento e configurazione', () => {
   assert.equal(firebase.projectId, 'x'); assert.equal(D.leggiFirebase('ciao'), null);
   const c = { firebase, titolare: { email: 'a@b.it', nome: 'Niccolò' }, assistente: { email: 'c@b.it', nome: 'È' } };
   assert.deepEqual(D.leggiCodice('https://x/#collega=' + D.creaCodice(c)), c); assert.equal(D.leggiCodice('zzz'), null);
-  assert.throws(() => D.regole("a'||true@b.it", 'c@b.it'));
-  assert.match(D.regole('a@b.it', 'c@b.it'), /email == 'a@b\.it'/);
+  assert.throws(() => regole("a'||true@b.it", 'c@b.it'));
+  assert.match(regole('a@b.it', 'c@b.it'), /email == 'a@b\.it'/);
 });

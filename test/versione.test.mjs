@@ -14,6 +14,6 @@ test('Confronto fra versioni', () => {
 /* Se fallisce, lo script del campanaro è cambiato: aggiornare SCRIPT in js/campanaro.js e l'impronta qui sotto. */
 test('Lo script cambia solo insieme al suo numero', () => {
   const c = { firebase: { projectId: 'p' }, titolare: { nome: 'A', email: 'a@x.it' }, assistente: { nome: 'B', email: 'b@x.it' } };
-  const s = montaCampanaro({ campanaro: leggi('servizio/campanaro.js'), dominio: leggi('js/dominio.js'), posta: leggi('js/posta.js'), briefing: leggi('js/briefing.js'), verbali: leggi('js/verbali.js'), gemini: leggi('js/gemini.js') }, c, SCRIPT) + leggi('servizio/appsscript.json');
-  assert.equal(`${SCRIPT} ${createHash('sha256').update(s).digest('hex').slice(0, 16)}`, '0.4.2 6a2b772ac2ca37af');
+  const s = montaCampanaro({ campanaro: leggi('servizio/campanaro.js'), dominio: leggi('js/dominio.js'), posta: leggi('js/posta.js'), viaggi: leggi('js/viaggi.js'), briefing: leggi('js/briefing.js'), verbali: leggi('js/verbali.js'), gemini: leggi('js/gemini.js') }, c, SCRIPT) + leggi('servizio/appsscript.json');
+  assert.equal(`${SCRIPT} ${createHash('sha256').update(s).digest('hex').slice(0, 16)}`, '0.5.0 1eed3f33c3f3cf13');
 });

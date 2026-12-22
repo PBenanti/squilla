@@ -7,7 +7,7 @@ import { componiBriefing } from '../js/briefing.js';
 process.env.TZ = 'Europe/Rome';
 const leggi = (f) => R(new URL('../' + f, import.meta.url), 'utf8');
 const config = { firebase: { projectId: 'sq' }, titolare: { nome: 'Paolo $& "X"', email: 'capo@x.it' }, assistente: { nome: 'Anna', email: 'staff@x.it' } };
-const codice = montaCampanaro({ campanaro: leggi('servizio/campanaro.js'), dominio: leggi('js/dominio.js'), posta: leggi('js/posta.js'), briefing: leggi('js/briefing.js'), verbali: leggi('js/verbali.js'), gemini: leggi('js/gemini.js') }, config, '0.3.0');
+const codice = montaCampanaro({ campanaro: leggi('servizio/campanaro.js'), dominio: leggi('js/dominio.js'), posta: leggi('js/posta.js'), viaggi: leggi('js/viaggi.js'), briefing: leggi('js/briefing.js'), verbali: leggi('js/verbali.js'), gemini: leggi('js/gemini.js') }, config, '0.3.0');
 
 /* Un Google in miniatura: archivio, posta, agenda e avvisi. */
 function mondo(oraIso) {
@@ -154,4 +154,12 @@ test('Invito senza un nome: il titolo nasce dagli altri dati', () => {
   assert.equal(m.doc('richieste/a').stato, 'fatta'); assert.match(m.doc('richieste/a').esito.titolo, /Fondazione Esempio$/); assert.match(m.G.chieste[0].messages[0].content, /Vorremmo invitarla a tenere una relazione/);
   m.G.claude = () => vuoto; q('b', 'Buon Natale'); m.passa('2026-12-23T09:02:00Z'); assert.match(m.doc('richieste/b').errore, /non ho riconosciuto un impegno/);
   q('c', '  '); m.passa('2026-12-23T09:03:00Z'); assert.match(m.doc('richieste/c').errore, /arrivato vuoto/); assert.equal(m.G.chieste.length, 2);
+});
+test('Prenotazione e briefing di viaggio passano dallo script', () => {
+  const m = pulito(); m.prop.CLAUDE_KEY = 'C'; m.metti('servizio/impostazioni', { briefingOra: '07:00' }); m.metti('pratiche/p', { titolo: 'Lezione', stato: 'accettato' });
+  m.metti('tappe/t', { praticaId: 'p', mezzo: 'treno', da: 'Roma', a: 'Siena', data: '2026-12-23', ora: '15:05' }); m.metti('tappe/v', { praticaId: 'p', mezzo: 'treno', a: 'Vecchia', data: '2026-12-20' }); m.c.avvia();
+  m.G.claude = () => ({ tappe: [{ mezzo: 'treno', da: 'Roma', a: 'Siena', data: '2027-01-06', ora: '08:05', dataFine: '', oraFine: '', codice: '', nota: '' }] });
+  m.metti('richieste/a', { di: 'assistente', tipo: 'viaggio', praticaId: 'p', stato: 'attesa', testo: 'Biglietto', creatoIl: '2026-12-23T09:00:30Z' }); m.passa('2026-12-23T09:01:00Z');
+  assert.equal(m.doc('richieste/a').esito.tappe[0].a, 'Siena'); assert.equal(m.doc('richieste/a').testo, '');
+  assert.ok(m.doc('briefing/2026-12-23-titolare').righe.some((r) => r.testo === 'Oggi in viaggio: Treno Roma–Siena, ore 15:05.'));
 });
