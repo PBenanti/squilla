@@ -237,3 +237,11 @@ test('copia settimanale e ripristino', () => {
   assert.match(ripristina({ copiaId: '', pezzi: 3 }).errore, /non è arrivato intero/); assert.match(ripristina({ copiaId: '', pezzi: 2 }).esito.testo, /una voce/); assert.equal(m.doc('pratiche/nuova').titolo, 'Dal file'); assert.ok(!m.D['richieste/k0'] && !Object.keys(m.D).some((k) => k.includes('..')));
 });
 test('senza il nuovo manifest avvia si ferma e lo dice', () => { const m = pulito(); m.G.vecchiPermessi = true; assert.throws(() => m.c.avvia(), /appsscript\.json/); });
+
+test('agenda per l’app: privati coperti per l’assistente, scritta solo se cambia, mai cancellata dal briefing', () => {
+  const m = pulito(); m.metti('servizio/impostazioni', { briefingOra: '07:00' }); const ev = (id, o) => ({ id, status: 'confirmed', start: { dateTime: '2027-01-05T10:00:00+01:00' }, end: { dateTime: '2027-01-05T11:00:00+01:00' }, ...o });
+  m.G.eventi = [ev('a', { summary: 'Visita', visibility: 'private', location: 'Studio', htmlLink: 'https://x' }), ev('b', { summary: 'Lezione', extendedProperties: { private: { squilla: 'p1' } } }), ev('c', { attendees: [{ self: true, responseStatus: 'declined' }] })];
+  m.c.avvia(); m.passa('2026-12-23T09:01:00Z'); const l = (r) => m.doc('briefing/agenda-' + r), t = JSON.parse(l('titolare').eventi), a = JSON.parse(l('assistente').eventi);
+  assert.deepEqual(t.map((x) => x.summary), ['Visita', 'Lezione']); assert.equal(t[1].squilla, 'p1'); assert.deepEqual(a.map((x) => x.summary), ['Occupato', 'Lezione']); assert.ok(!/Studio|https/.test(JSON.stringify(a[0]))); assert.equal(l('assistente').per, 'assistente');
+  const q = l('titolare').aggiornatoIl; m.passa('2026-12-23T09:07:00Z'); assert.equal(l('titolare').aggiornatoIl, q); m.G.eventi.pop(); m.G.eventi.pop(); m.passa('2027-01-20T09:00:00Z'); assert.equal(JSON.parse(l('titolare').eventi).length, 1);
+});
