@@ -23,7 +23,7 @@ export function esempi() {
   return {
     pratiche: {
       p1: { titolo: 'Festival delle Idee di Valchiara', tipo: 'conferenza', stato: 'valutazione', committente: 'Fondazione Valchiara (esempio)', contatto: 'Marta Lodi, programma@example.org', luogo: 'Valchiara, Teatro civico', inizio: g(23), ora: '18:00', oraFine: '19:30', compenso: '€ 1.200 lordi più viaggio', note: 'Chiedono una lezione aperta di quaranta minuti, poi domande dal pubblico.', ...base(A, 20) },
-      p2: { titolo: 'Intervista per “Il Quaderno”', tipo: 'intervista', stato: 'ricevuto', committente: 'Il Quaderno, mensile (esempio)', contatto: 'redazione@example.org', luogo: 'Videochiamata', inizio: g(5), ora: '11:00', compenso: '', note: '', ...base(A, 3) },
+      p2: { titolo: 'Intervista per “Il Quaderno”', tipo: 'intervista', stato: 'ricevuto', committente: 'Il Quaderno, mensile (esempio)', contatto: 'redazione@example.org', luogo: 'Videochiamata', inizio: g(5), ora: '11:00', compenso: '', note: '', postaThread: 'esempio', postaMsgId: '<esempio@example.org>', postaA: 'redazione@example.org', postaOggetto: 'Intervista per “Il Quaderno”', ...base(A, 3) },
       p3: { titolo: 'Seminario sui sistemi di decisione', tipo: 'lezione', stato: 'accettato', committente: 'Collegio San Severo (esempio)', contatto: 'Segreteria, 06 0000 000', luogo: 'Aula magna', inizio: g(1), ora: '15:00', oraFine: '17:00', compenso: 'A titolo gratuito', note: 'Trenta dottorandi. Hanno letto il materiale inviato la settimana scorsa.', ...base(A, 160) },
       p4: { titolo: 'Capitolo per il volume collettivo', tipo: 'scritto', stato: 'confermato', committente: 'Edizioni Ponte (esempio)', contatto: 'bozze@example.org', luogo: '', inizio: g(34), compenso: '', note: 'Dodici cartelle, note a piè di pagina.', ...base(T, 300) },
       p5: { titolo: 'Tavola rotonda a Lione', tipo: 'viaggio', stato: 'concluso', committente: 'Cercle des Alpes (esempio)', contatto: '', luogo: 'Lione', inizio: g(-9), fine: g(-8), compenso: 'Rimborso spese', note: '', ...base(A, 500) },
@@ -31,6 +31,7 @@ export function esempi() {
     decisioni: {
       d1: { domanda: 'Accettiamo il Festival di Valchiara?', proposta: 'Direi di sì: la sera prima è libera, il treno delle 14:05 arriva in tempo e il giorno dopo non ci sono lezioni.', praticaId: 'p1', entro: g(2), stato: 'attesa', accetta: true, risposta: '', ...base(A, 5) },
       d2: { domanda: 'Va bene spostare il ricevimento studenti a giovedì?', proposta: 'Martedì si sovrappone al consiglio di dipartimento. Giovedì alle 10 l’aula è disponibile.', entro: g(0), stato: 'attesa', risposta: '', ...base(A, 2) },
+      d4: { domanda: 'Risposta a Il Quaderno', praticaId: 'p2', stato: 'attesa', risposta: '', bozza: { a: 'redazione@example.org', cc: '', oggetto: 'Re: Intervista per “Il Quaderno”', testo: 'Gentile redazione,\n\ngrazie per l’invito. Prima di fissare l’ora vi chiedo di inviarci le domande e di indicarci la lunghezza prevista.\n\nUn cordiale saluto' }, attesaEntro: g(3), ...base(A, 1) },
       d3: { domanda: 'Quale foto mandiamo per la locandina del seminario?', proposta: 'Quella in bianco e nero, già usata l’anno scorso.', praticaId: 'p3', stato: 'si', risposta: 'Sì, ma nella versione senza ritaglio.', decisaIl: ora(26), ...base(T, 26) },
     },
     attivita: {
@@ -46,7 +47,8 @@ export function esempi() {
       ...man,
       m1: { categoria: 'regole', titolo: 'Quando non fissare impegni', testo: 'Mai prima delle 9. La domenica resta libera. Dopo un viaggio lungo, mezza giornata senza appuntamenti.', ...base(T, 400) },
       m2: { categoria: 'viaggi', titolo: 'Treni', testo: 'Posto corridoio, carrozza silenziosa. Arrivo almeno un’ora prima dell’inizio.', ...base(T, 400) },
-      m3: { categoria: 'risposte', titolo: 'Invito declinato', testo: 'Gentile …,\nla ringrazio per l’invito. In quel periodo gli impegni già presi non permettono di accettare. Spero ci sia un’altra occasione.\n\nUn cordiale saluto', ...base(A, 380) },
+      m4: { categoria: 'firma', titolo: 'Firma', testo: 'Il professore', ...base(T, 400) },
+      m3: { categoria: 'risposte', titolo: 'Invito declinato', testo: 'Gentile {nome},\n\nla ringrazio per l’invito. In quel periodo gli impegni già presi non permettono di accettare. Spero ci sia un’altra occasione.\n\nUn cordiale saluto', ...base(A, 380) },
     },
     commenti: { c1: { praticaId: 'p1', testo: 'Ho sentito Marta Lodi: possono registrare, ma chiedono la liberatoria in anticipo.', ...base(A, 4) } },
     riservate: {},

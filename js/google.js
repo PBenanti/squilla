@@ -4,6 +4,10 @@ import { piuGiorni, iso } from './dominio.js';
 
 export const AMBITI = ['https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/drive.file'];
 const MEM = 'squilla.google';
+/* Posta: intestazioni e invio. Con questi permessi l'app non può leggere il testo dei messaggi. */
+export const AMBITI_POSTA = ['https://www.googleapis.com/auth/gmail.metadata', 'https://www.googleapis.com/auth/gmail.send', 'https://www.googleapis.com/auth/gmail.labels'];
+export const ETICHETTA = 'Squilla';
+const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
 export class DaRicollegare extends Error {}
 
 export class Google {
@@ -77,6 +81,26 @@ export class Google {
     try { await this.chiama(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendario)}/events/${encodeURIComponent(id)}`, { method: 'DELETE' }); }
     catch (e) { if (![404, 410].includes(e.stato)) throw e; }
   }
+
+  /* ---------- Gmail del titolare ---------- */
+  async etichetta() {
+    if (this.idEtichetta) return this.idEtichetta;
+    const l = (await this.chiama(`${GMAIL}/labels`)).labels || [];
+    const e = l.find((x) => x.name.toLowerCase() === ETICHETTA.toLowerCase()) || await this.chiama(`${GMAIL}/labels`, { method: 'POST', corpo: { name: ETICHETTA, labelListVisibility: 'labelShow', messageListVisibility: 'show' } });
+    return (this.idEtichetta = e.id);
+  }
+  async fili() {
+    const v = []; let p = '';
+    do {
+      const r = await this.chiama(`${GMAIL}/threads?labelIds=${encodeURIComponent(await this.etichetta())}&maxResults=100${p ? `&pageToken=${p}` : ''}`);
+      v.push(...(r.threads || [])); p = r.nextPageToken;
+    } while (p && v.length < 300);
+    return v;
+  }
+  filo(id) {
+    return this.chiama(`${GMAIL}/threads/${encodeURIComponent(id)}?format=metadata&${['Subject', 'From', 'To', 'Reply-To', 'Message-ID', 'References'].map((h) => `metadataHeaders=${h}`).join('&')}`);
+  }
+  invia(raw, filo) { return this.chiama(`${GMAIL}/messages/send`, { method: 'POST', corpo: { raw, ...(filo ? { threadId: filo } : {}) } }); }
 
   /* ---------- Drive: l'app vede solo le cartelle e i file che ha creato lei ---------- */
   async creaCartella(nome, altroEmail) {

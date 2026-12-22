@@ -2,7 +2,7 @@
 
 Agenda, decisioni e pratiche per due persone che lavorano insieme. App web installabile su Windows, Mac, iPhone e Android, collegata a Google Workspace.
 
-Versione 0.1.0: Oggi, Decisioni, Pratiche, Attività, File, Manuale, Registro.
+Versione 0.2.0: Oggi, Decisioni, Pratiche, Attività, File, Posta, Manuale, Registro.
 
 - [Prima configurazione](configurazione.html)
 - [Guida all’uso](guida.html)
@@ -16,6 +16,7 @@ Nessuna compilazione: il repository si pubblica così com’è con GitHub Pages.
 | `js/dominio.js` | Regole di dominio, lettura della riga sola, regole di Firestore |
 | `js/archivio.js` | Archivio di prova e archivio condiviso |
 | `js/google.js` | Calendar e Drive |
+| `js/posta.js` | Composizione delle mail e lettura delle intestazioni |
 | `js/app.js` | Interfaccia |
 | `attrezzi/` | Generatori di icone e librerie incluse |
 
