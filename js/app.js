@@ -562,7 +562,7 @@ async function rispondi(id, v) {
   avviso(create.length ? `Accettato: aggiunte ${plurale(create.length, 'attività', 'attività')} alla pratica.` : `Risposta registrata: ${ESITI[v].toLowerCase()}.`, {
     annulla: () => scrivi([{ in: 'decisioni', id, dati: { stato: 'attesa', risposta: d.risposta || '', decisaIl: '' } }, ...(tocca && v !== 'parliamone' ? [{ in: 'pratiche', id: p.id, dati: { stato: prima } }] : []), ...create.map((o) => ({ ...o, via: true }))], voce('ha annullato la risposta', d.domanda, d.praticaId)),
   });
-  if (tocca && v === 'si' && p.eventoId && google.pronto) setTimeout(() => agendaPratica(p.id, false), 7000);
+  if (tocca && v === 'si' && p.eventoId && (google.pronto || daCampanaro())) setTimeout(() => agendaPratica(p.id, false), 7000);
 }
 
 /* ---------- Pratiche ---------- */
@@ -618,7 +618,7 @@ function vPratica() {
     </div>
     <div>
       <section><h2>File</h2><ul class="file">${url(p.cartellaUrl) ? h`<li><a href="${url(p.cartellaUrl)}" target="_blank" rel="noopener">${icona('folder-open')}Cartella in Drive</a></li>` : ''}${file.map((f) => h`<li><a href="${url(f.url) || '#'}" target="_blank" rel="noopener">${icona('link')}${f.nome}</a><button class="nudo" data-az="archivia" data-r="file" data-id="${f.id}" aria-label="Togli ${f.nome}">${icona('x')}</button></li>`)}</ul>
-        <div class="riga">${p.cartellaId ? h`<label class="b">${icona('upload')}Carica<input type="file" class="muto" multiple data-cambia="carica" data-id="${p.id}"></label>` : h`<button class="b" data-az="crea-cartella" data-id="${p.id}">${icona('folder-open')}Crea la cartella</button>`}<button class="b" data-az="nuovo-link" data-id="${p.id}">${icona('link')}Aggiungi un collegamento</button></div></section>
+        <div class="riga">${p.cartellaId || daCampanaro() ? h`<label class="b">${icona('upload')}Carica<input type="file" class="muto" multiple data-cambia="carica" data-id="${p.id}"></label>` : ''}${p.cartellaId ? '' : h`<button class="b" data-az="crea-cartella" data-id="${p.id}">${icona('folder-open')}Crea la cartella</button>`}<button class="b" data-az="nuovo-link" data-id="${p.id}">${icona('link')}Aggiungi un collegamento</button></div></section>
       ${verb.length ? h`<section><h2>Verbali</h2><ul class="elenco">${verb.map(rigaVerbale)}</ul></section>` : ''}
       <section><h2>Scambi</h2><ol class="scambi">${com.map((c) => h`<li class="${c.creatoDa === S.ruolo ? 'mio' : ''}"><small>${nome(c.creatoDa)}, ${momento(c.creatoIl)}</small><p>${righe(c.testo)}</p></li>`)}</ol>
         <form data-invio="commento" data-id="${p.id}"><label class="muto" for="c-${p.id}">Scrivi</label><textarea id="c-${p.id}" name="testo" data-tieni rows="2" required placeholder="Scrivi a ${nome(altro())}"></textarea><button class="b">Invia</button></form></section>
@@ -632,6 +632,7 @@ const momento = (s) => { const d = new Date(s), g = D.iso(d); return `${D.dataBr
 
 async function agendaPratica(id, opzione) {
   const p = trova('pratiche', id);
+  if (daCampanaro() && !google.pronto) return chiediEvento('pratiche', id, Google.corpoEvento(p, opzione), opzione);
   const e = await conGoogle(() => google.salvaEvento(calendario(), p, opzione));
   if (!e) return;
   await Promise.race([scrivi([{ in: 'pratiche', id, dati: { eventoId: e.id, eventoUrl: e.htmlLink, eventoOpzione: opzione } }], voce(opzione ? 'ha segnato un’opzione in agenda' : p.eventoId ? 'ha aggiornato l’agenda' : 'ha messo in agenda', p.titolo, id)), new Promise((r) => setTimeout(r, 1500))]);
@@ -684,15 +685,31 @@ function chiudiVerbale(id, scelti, praticaId) {
 }
 
 /* ---------- Gemini: la richiesta passa dal campanaro, il risultato torna qui da confermare ---------- */
-const DI_SERVIZIO = { invio: 'la mail', copia: 'la copia di sicurezza', ripristino: 'il ripristino', allegati: 'l’elenco degli allegati', pezzo: '' };
+const DI_SERVIZIO = { invio: 'la mail', copia: 'la copia di sicurezza', ripristino: 'il ripristino', allegati: 'l’elenco degli allegati', evento: 'l’agenda', cartella: 'la cartella', carica: 'il caricamento', pezzo: '' };
 /* Lo script in funzione è almeno di questa versione? */
 const scriptDa = (v) => S.modo === 'prova' || (campanaroVivo() && !piuNuova(v, stato()?.versione || ''));
 const impostazioni = () => trova('servizio', 'impostazioni') || {};
 const inviaDaSola = () => S.ruolo === 'titolare' || (scriptDa('0.6.0') && impostazioni().invioDiretto !== false);
 const inUscita = (d) => S.inPartenza.has(d.id) || (S.dati.richieste || []).some((r) => r.tipo === 'invio' && r.decisioneId === d.id && ['attesa', 'inviando'].includes(r.stato));
+/* Agenda e Drive passano dal campanaro, che ha un permesso stabile. Il browser resta la seconda strada. */
+const daCampanaro = () => S.modo === 'condiviso' && scriptDa('0.6.2');
+const attese = new Map();
 function servizioFinito(r) {
+  const chi = attese.get(r.id); if (chi) { attese.delete(r.id); chi(r.stato === 'fatta' ? r.esito : null); }
   if (r.stato === 'errore') return squillo(r.tipo === 'invio' ? `La mail non è partita. ${r.errore}` : r.errore, r.tipo === 'invio' ? '#/decisioni' : '#/oggi');
   avviso(r.esito?.testo || 'Fatto.'); scarta(r.id);
+}
+const chiediEvento = (raccolta, rif, corpo, opzione) => chiediServizio({ tipo: 'evento', raccolta, rif, azione: corpo ? 'metti' : 'togli', corpo: corpo ? JSON.stringify(corpo) : '', opzione: !!opzione }, corpo ? 'L’evento arriva in agenda entro un minuto.' : 'L’evento sparisce dall’agenda entro un minuto.');
+/* Il file viaggia a pezzi nell'archivio; lo script lo ricompone in Drive e cancella i pezzi. */
+async function mandaFile(praticaId, file, nomeFile, spesaId) {
+  const dati = await new Promise((si, no) => { const l = new FileReader(); l.onload = () => si(String(l.result).split(',')[1] || ''); l.onerror = no; l.readAsDataURL(file); });
+  if (!dati) { avviso('Il file è vuoto.', { errore: true }); return null; }
+  const id = nuovoId(), pezzi = dati.match(/.{1,700000}/g);
+  avviso('Carico il file: di solito basta un minuto.');
+  for (let i = 0; i < pezzi.length; i += 1) await scrivi([{ in: 'richieste', id: nuovoId(), dati: { tipo: 'pezzo', per: id, n: i, testo: pezzi[i], di: S.ruolo, stato: 'attesa' } }]);
+  const fine = new Promise((si) => { attese.set(id, si); });
+  scrivi([{ in: 'richieste', id, dati: { tipo: 'carica', praticaId, nome: nomeFile, mime: file.type, pezzi: pezzi.length, spesaId: spesaId || '', di: S.ruolo, stato: 'attesa' } }]);
+  return fine;
 }
 function chiediServizio(dati, detto, id = nuovoId()) { scrivi([{ in: 'richieste', id, dati: { ...dati, di: S.ruolo, stato: 'attesa' } }]); avviso(detto); }
 function chiedi(dati) {
@@ -789,6 +806,7 @@ function finestraTappa(praticaId, t) {
   f.mezzo.onchange = adatta; adatta();
 }
 async function tappaInAgenda(t) {
+  if (daCampanaro() && !google.pronto) return chiediEvento('tappe', t.id, Google.corpoTappa(t, V.titoloTappa(t)));
   const e = await conGoogle(() => google.salvaEvento(calendario(), t, false, Google.corpoTappa(t, V.titoloTappa(t)))); if (!e) return;
   scrivi([{ in: 'tappe', id: t.id, dati: { eventoId: e.id } }], t.eventoId ? null : voce('ha messo in agenda', V.titoloTappa(t), t.praticaId));
   avviso('Agenda aggiornata.'); caricaAgenda();
@@ -812,8 +830,11 @@ function finestraSpesa(praticaId, s) {
     return true;
   });
 }
+const PESO_CAMPANARO = 10e6; /* oltre, il file passa dal browser */
 async function caricaRicevuta(id, praticaId, file, titolo) {
-  const est = (file.name.match(/\.[a-z0-9]{2,5}$/i) || [''])[0], r = await caricaInPratica(praticaId, file, `Ricevuta ${titolo.replace(/[\\/:*?"<>|]/g, ' ')}${est}`);
+  const est = (file.name.match(/\.[a-z0-9]{2,5}$/i) || [''])[0], nomeFile = `Ricevuta ${titolo.replace(/[\\/:*?"<>|]/g, ' ')}${est}`;
+  if (daCampanaro() && file.size <= PESO_CAMPANARO) return mandaFile(praticaId, file, nomeFile, id);
+  const r = await caricaInPratica(praticaId, file, nomeFile);
   if (r) { scrivi([{ in: 'spese', id, dati: { ricevutaUrl: r.webViewLink } }]); avviso('Ricevuta caricata.'); }
 }
 function segnaRimborso(id, a) {
@@ -905,8 +926,11 @@ async function caricaInPratica(praticaId, file, nomeFile) {
 async function allegaDalDispositivo(c) {
   const file = c.files[0], f = c.form; if (!file) return;
   if (file.size > 18e6) { c.value = ''; return avviso('Il file supera i 18 MB.', { errore: true }); }
-  c.disabled = true; const r = await caricaInPratica(c.dataset.id, file, file.name); c.disabled = false; c.value = ''; if (!r) return;
-  scrivi([{ in: 'file', id: nuovoId(), dati: { nome: r.name, url: r.webViewLink, praticaId: c.dataset.id } }], voce('ha caricato', r.name, c.dataset.id));
+  const script = daCampanaro() && file.size <= PESO_CAMPANARO, tasto = c.closest('label'), scritta = tasto.childNodes[1];
+  c.disabled = true; if (script) scritta.textContent = 'Carico, resti in questa finestra…';
+  const x = script ? await mandaFile(c.dataset.id, file, file.name) : await caricaInPratica(c.dataset.id, file, file.name), r = x && { id: x.id, name: x.name || x.nome, webViewLink: x.webViewLink };
+  c.disabled = false; c.value = ''; if (script) scritta.textContent = 'Dal dispositivo'; if (!r) return;
+  if (!script) scrivi([{ in: 'file', id: nuovoId(), dati: { nome: r.name, url: r.webViewLink, praticaId: c.dataset.id } }], voce('ha caricato', r.name, c.dataset.id));
   if (!FIN.contains(f)) return;
   $('#elenco-allegati').insertAdjacentHTML('beforeend', h`<label class="interruttore"><input type="checkbox" name="allegato" value="${JSON.stringify({ id: r.id, nome: r.name, peso: file.size })}" checked>${r.name}<small>${peso(file.size)}</small></label>`); contaAllegati(f);
 }
@@ -1168,6 +1192,7 @@ const AZIONI = {
   'traduci-mail'(b) { finestraTraduci(b.dataset.id); }, 'traduci-testo'() { finestraTraduci(); }, 'traduci-bozza'() { traduciBozza(); }, 'bozza-originale'() { const f = $('form', FIN); f.testo.value = S.originale; $('#stato-traduzione').innerHTML = ''; },
   'copia-ora'() { chiediServizio({ tipo: 'copia' }, 'Copia richiesta: compare qui fra un minuto.'); }, 'aggiorna-allegati'() { chiediServizio({ tipo: 'allegati' }, 'Aggiorno l’elenco: di solito basta un minuto.'); },
   async 'crea-allegati'() {
+    if (daCampanaro()) return chiediServizio({ tipo: 'cartella', scopo: 'allegati' }, 'La cartella arriva entro un minuto.');
     const c = await conGoogle(() => google.creaCartella('Allegati standard', config[altro()].email)); if (!c) return;
     await scrivi([{ in: 'servizio', id: 'impostazioni', dati: { allegatiId: c.id } }], voce('ha creato la cartella', 'Allegati standard')); chiediServizio({ tipo: 'allegati' }, c.condivisa ? `Cartella creata e condivisa con ${nome(altro())}.` : 'Cartella creata, ma va condivisa a mano da Drive.');
   },
@@ -1175,8 +1200,9 @@ const AZIONI = {
   'nuova-tappa'(b) { finestraTappa(b.dataset.id); }, 'modifica-tappa'(b) { const t = trova('tappe', b.dataset.id); finestraTappa(t.praticaId, t); }, 'tappa-agenda'(b) { tappaInAgenda(trova('tappe', b.dataset.id)); },
   async 'togli-tappa'(b) {
     const t = trova('tappe', b.dataset.id), n = V.titoloTappa(t); if (FIN.open) FIN.close();
-    if (t.eventoId && !await conGoogle(async () => { await google.togliEvento(calendario(), t.eventoId); return true; })) return avviso('La tappa è ancora in agenda, quindi non l’ho tolta.', { errore: true });
-    scrivi([{ in: 'tappe', id: t.id, dati: { archiviata: true, eventoId: '' } }], voce('ha tolto la tappa', n, t.praticaId)); if (t.eventoId) caricaAgenda();
+    if (t.eventoId && daCampanaro() && !google.pronto) chiediEvento('tappe', t.id);
+    else if (t.eventoId && !await conGoogle(async () => { await google.togliEvento(calendario(), t.eventoId); return true; })) return avviso('La tappa è ancora in agenda, quindi non l’ho tolta.', { errore: true });
+    scrivi([{ in: 'tappe', id: t.id, dati: { archiviata: true, ...(daCampanaro() && !google.pronto ? {} : { eventoId: '' }) } }], voce('ha tolto la tappa', n, t.praticaId)); if (t.eventoId) caricaAgenda();
     avviso(`Tolta: ${n}`, { annulla: () => scrivi([{ in: 'tappe', id: t.id, dati: { archiviata: false } }], voce('ha ripristinato', n, t.praticaId)) });
   },
   'nuova-spesa'(b) { finestraSpesa(b.dataset.id); }, 'modifica-spesa'(b) { const s = trova('spese', b.dataset.id); finestraSpesa(s.praticaId, s); },
@@ -1219,11 +1245,13 @@ const AZIONI = {
   'conferma-evento'(b) { agendaPratica(b.dataset.id, false); },
   async 'togli-evento'(b) {
     const p = trova('pratiche', b.dataset.id);
+    if (daCampanaro() && !google.pronto) return chiediEvento('pratiche', p.id);
     const ok = await conGoogle(async () => { await google.togliEvento(calendario(), p.eventoId); return true; });
     if (ok) { scrivi([{ in: 'pratiche', id: p.id, dati: { eventoId: '', eventoUrl: '', eventoOpzione: false } }], voce('ha tolto dall’agenda', p.titolo, p.id)); caricaAgenda(); }
   },
   async 'crea-cartella'(b) {
     const p = trova('pratiche', b.dataset.id); b.disabled = true;
+    if (daCampanaro()) return chiediServizio({ tipo: 'cartella', praticaId: p.id }, 'La cartella arriva entro un minuto.');
     const c = await conGoogle(() => google.creaCartella([p.inizio, p.titolo].filter(Boolean).join(' '), config[altro()].email));
     b.disabled = false; if (!c) return;
     scrivi([{ in: 'pratiche', id: p.id, dati: { cartellaId: c.id, cartellaUrl: c.url } }], voce('ha creato la cartella', p.titolo, p.id));
@@ -1319,6 +1347,7 @@ document.addEventListener('change', async (e) => {
   if (k === 'carica') {
     const p = trova('pratiche', c.dataset.id);
     for (const f of c.files) {
+      if (daCampanaro() && f.size <= PESO_CAMPANARO) { if (!await mandaFile(p.id, f, f.name)) break; continue; }
       const r = await conGoogle(async () => {
         try { return await google.carica(f, p.cartellaId); }
         catch (x) { if ([403, 404].includes(x.stato)) throw new Error('questa cartella è stata creata dall’altro account. Apra la cartella in Drive e aggiunga lì il file'); throw x; }

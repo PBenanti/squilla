@@ -11,17 +11,19 @@ const codice = montaCampanaro({ campanaro: leggi('servizio/campanaro.js'), domin
 
 /* Un Google in miniatura: archivio, posta, agenda e avvisi. */
 function mondo(oraIso) {
-  const D = {}, inviati = [], prop = {}, trigger = [], G = { fili: [], eventi: [], morti: [], riunioni: [], note: {}, file: {}, gemini: null, chieste: [], drive: {}, spedite: [], posta: 200, n: 0 }; let ora = new Date(oraIso);
+  const D = {}, inviati = [], prop = {}, trigger = [], G = { fili: [], eventi: [], morti: [], riunioni: [], note: {}, file: {}, gemini: null, chieste: [], drive: {}, caricati: [], condivise: [], scritti: [], spedite: [], posta: 200, n: 0 }; let ora = new Date(oraIso);
   class Data extends Date { constructor(...a) { a.length ? super(...a) : super(+ora); } static now() { return +ora; } }
   const val = (v) => ('timestampValue' in v ? v.timestampValue : 'integerValue' in v ? +v.integerValue : Object.values(v)[0]);
   const risp = (c, o) => ({ getResponseCode: () => c, getContentText: () => JSON.stringify(o) });
   const fetch = (u, o) => {
     if (u.includes('/upload/gmail/')) { if (G.posta !== 200) { if (!G.posta) throw new Error('timeout'); return risp(G.posta, { error: { message: 'no' } }); } G.spedite.push(o.payload); return risp(200, { id: 'M', threadId: 'NUOVO' }); }
+    if (u.includes('/upload/drive/') && typeof o.payload === 'string') { const meta = JSON.parse(o.payload.split('\r\n\r\n')[1].split('\r\n--')[0]); if (G.chiuse?.includes(meta.parents[0])) return risp(404, { error: { message: 'File not found' } }); G.caricati.push([meta, o.payload.match(/base64\r\n\r\n([^\r]*)/)[1]]); return risp(200, { id: 'caricato01', webViewLink: 'https://drive.google.com/file/d/caricato01/view' }); }
     if (u.includes('/upload/drive/')) { const t = o.payload.testo, c = t.split('\r\n\r\n'), id = `copia${String(G.n += 1).padStart(8, '0')}`, meta = JSON.parse(c[1].split('\r\n--')[0]); G.drive[id] = { id, ...meta, contenuto: c.slice(2).join('\r\n\r\n').replace(/\r\n--squillacopia\w+--$/, '') }; return risp(200, { id, size: '1', webViewLink: 'https://drive/x' }); }
     const b = o.payload && JSON.parse(o.payload);
     if (u.endsWith('/messages?maxResults=1&q=in%3Ainbox')) return G.vecchiPermessi ? risp(403, { error: { message: 'Metadata scope' } }) : risp(200, {});
     if (u.startsWith('https://www.googleapis.com/drive/v3/files') && !u.includes('D1') && !u.includes('ALTRUI')) {
       const id = (u.match(/files\/([\w-]+)/) || [])[1], q = decodeURIComponent(u);
+      if (u.includes('/permissions')) { G.condivise.push([id, b.emailAddress]); return risp(200, {}); }
       if (o.method === 'post') { const n = `cartella${String(G.n += 1).padStart(6, '0')}`; G.drive[n] = { id: n, ...b }; return risp(200, { id: n }); }
       if (o.method === 'patch') { Object.assign(G.drive[id], b); return risp(200, {}); }
       if (!id) { const m = q.match(/'([\w-]+)' in parents/)[1]; return risp(200, { files: Object.values(G.drive).filter((f) => (f.parents || []).includes(m) && !f.trashed) }); }
@@ -54,6 +56,7 @@ function mondo(oraIso) {
     if (u.endsWith('/labels')) return risp(200, { labels: [{ id: 'L', name: 'Squilla' }] });
     if (u.includes('/threads?')) return risp(200, { threads: G.fili.map((x) => ({ id: x.id, historyId: x.historyId })) });
     if (u.includes('/threads/')) return risp(200, G.fili.find((x) => u.includes(x.id + '?')));
+    if (u.includes('/events') && !u.includes('?')) { const id = u.split('/events/')[1]; if (o.method === 'get') { const e = G.eventi.find((x) => x.id === id); return e ? risp(200, e) : risp(404, { error: { message: 'Not Found' } }); } G.scritti.push([o.method, id, b]); return o.method === 'delete' ? { getResponseCode: () => 204, getContentText: () => '' } : risp(200, { id: id || 'nuovoev', htmlLink: 'https://cal/x' }); }
     if (u.includes('calendar')) return risp(200, { items: G.eventi });
     throw new Error(u);
   };
@@ -233,8 +236,8 @@ test('copia settimanale e ripristino', () => {
   assert.match(m.doc('servizio/copie').voci[0].nome, /prima-del-ripristino/);
   assert.match(ripristina({ modo: 'tutto' }).esito.testo, /una voce/); assert.equal(m.doc('riservate/p').testo, 'segreta'); assert.equal(m.doc('decisioni/d').stato, 'si');
   assert.match(ripristina({ di: 'assistente' }).errore, /spetta/); assert.match(ripristina({ copiaId: 'altro' }).errore, /non è fra quelle/);
-  const t = JSON.stringify({ app: 'Squilla', dati: { pratiche: [{ id: 'nuova', titolo: 'Dal file' }, { id: '../x', titolo: 'no' }] } }); [t.slice(0, 20), t.slice(20)].forEach((x, i) => m.metti('richieste/k' + i, { di: 'titolare', tipo: 'pezzo', per: 'R', n: i, testo: x, stato: 'attesa' }));
-  assert.match(ripristina({ copiaId: '', pezzi: 3 }).errore, /non è arrivato intero/); assert.match(ripristina({ copiaId: '', pezzi: 2 }).esito.testo, /una voce/); assert.equal(m.doc('pratiche/nuova').titolo, 'Dal file'); assert.ok(!m.D['richieste/k0'] && !Object.keys(m.D).some((k) => k.includes('..')));
+  const t = JSON.stringify({ app: 'Squilla', dati: { pratiche: [{ id: 'nuova', titolo: 'Dal file' }, { id: '../x', titolo: 'no' }] } }); const pezzi = () => [t.slice(0, 20), t.slice(20)].forEach((x, i) => m.metti('richieste/k' + i, { di: 'titolare', tipo: 'pezzo', per: 'R', n: i, testo: x, stato: 'attesa' })); pezzi();
+  assert.match(ripristina({ copiaId: '', pezzi: 3 }).errore, /non è arrivato intero/); pezzi(); assert.match(ripristina({ copiaId: '', pezzi: 2 }).esito.testo, /una voce/); assert.equal(m.doc('pratiche/nuova').titolo, 'Dal file'); assert.ok(!m.D['richieste/k0'] && !Object.keys(m.D).some((k) => k.includes('..')));
 });
 test('senza il nuovo manifest avvia si ferma e lo dice', () => { const m = pulito(); m.G.vecchiPermessi = true; assert.throws(() => m.c.avvia(), /appsscript\.json/); });
 
@@ -244,4 +247,19 @@ test('agenda per l’app: privati coperti per l’assistente, scritta solo se ca
   m.c.avvia(); m.passa('2026-12-23T09:01:00Z'); const l = (r) => m.doc('briefing/agenda-' + r), t = JSON.parse(l('titolare').eventi), a = JSON.parse(l('assistente').eventi);
   assert.deepEqual(t.map((x) => x.summary), ['Visita', 'Lezione']); assert.equal(t[1].squilla, 'p1'); assert.deepEqual(a.map((x) => x.summary), ['Occupato', 'Lezione']); assert.ok(!/Studio|https/.test(JSON.stringify(a[0]))); assert.equal(l('assistente').per, 'assistente');
   const q = l('titolare').aggiornatoIl; m.passa('2026-12-23T09:07:00Z'); assert.equal(l('titolare').aggiornatoIl, q); m.G.eventi.pop(); m.G.eventi.pop(); m.passa('2027-01-20T09:00:00Z'); assert.equal(JSON.parse(l('titolare').eventi).length, 1);
+});
+
+test('eventi scritti dallo script: creazione, aggiornamento, tolta, privati protetti', () => {
+  const m = inMail(), q = (o) => { m.metti('richieste/e', { di: 'assistente', tipo: 'evento', raccolta: 'pratiche', rif: 'p', azione: 'metti', opzione: true, corpo: JSON.stringify({ summary: 'Lezione', start: { date: '2027-01-05' }, end: { date: '2027-01-06' }, attendees: [{ email: 'x@y.z' }] }), stato: 'attesa', creatoIl: '2026-12-23T09:00:30Z', ...o }); m.passa('2026-12-23T09:01:00Z'); return m.doc('richieste/e'); };
+  assert.match(q().esito.testo, /Opzione segnata/); assert.deepEqual(m.G.scritti[0].slice(0, 2), ['post', undefined]); assert.ok(!('attendees' in m.G.scritti[0][2])); assert.deepEqual([m.doc('pratiche/p').eventoId, m.doc('pratiche/p').eventoOpzione], ['nuovoev', true]);
+  m.G.eventi = [{ id: 'nuovoev', status: 'confirmed', start: {}, end: {} }]; q({ opzione: false }); assert.equal(m.G.scritti[1][0], 'patch'); assert.equal(m.doc('pratiche/p').eventoOpzione, false);
+  m.G.eventi[0].visibility = 'private'; assert.match(q().errore, /privato/); assert.equal(q({ di: 'titolare', azione: 'togli', corpo: '' }).stato, 'fatta'); assert.equal(m.G.scritti[2][0], 'delete'); assert.equal(m.doc('pratiche/p').eventoId, ''); assert.match(q({ raccolta: 'riservate' }).errore, /sconosciuta/);
+});
+test('cartelle e file: nel Drive del titolare, condivisi, con ripiego se la vecchia cartella è chiusa', () => {
+  const m = inMail(), q = (o) => { m.metti('richieste/c', { di: 'assistente', praticaId: 'p', stato: 'attesa', creatoIl: '2026-12-23T09:00:30Z', ...o }); m.passa('2026-12-23T09:01:00Z'); return m.doc('richieste/c'); }, pz = () => ['YWJj', 'ZGVm'].forEach((x, n) => m.metti('richieste/z' + n, { di: 'assistente', tipo: 'pezzo', per: 'c', n, testo: x, stato: 'attesa' }));
+  assert.match(q({ tipo: 'cartella' }).esito.testo, /Cartella creata\.$/); const c = m.doc('pratiche/p').cartellaId; assert.deepEqual(m.G.condivise, [[c, 'staff@x.it']]); assert.equal(m.G.drive[m.G.drive[c].parents[0]].name, 'Squilla, pratiche');
+  pz(); const e = q({ tipo: 'carica', nome: 'Foto.jpg', mime: 'image/jpeg', pezzi: 2 }).esito; assert.equal(e.id, 'caricato01'); assert.deepEqual(m.G.caricati[0], [{ name: 'Foto.jpg', parents: [c] }, 'YWJjZGVm']); assert.ok(!m.D['richieste/z0']);
+  const file = () => Object.keys(m.D).filter((k) => k.startsWith('file/')).map((k) => m.doc(k).nome); assert.deepEqual(file(), ['Foto.jpg']);
+  m.metti('spese/s', { praticaId: 'p' }); m.G.chiuse = [c]; pz(); assert.equal(q({ tipo: 'carica', nome: 'R.pdf', mime: 'x', pezzi: 2, spesaId: 's' }).esito.testo, 'Ricevuta caricata.'); assert.match(m.doc('spese/s').ricevutaUrl, /caricato01/); assert.notEqual(m.doc('pratiche/p').cartellaId, c); assert.deepEqual(file().sort(), ['Cartella precedente', 'Foto.jpg']);
+  pz(); assert.match(q({ tipo: 'carica', pezzi: 3 }).errore, /intero/); assert.match(q({ tipo: 'cartella', scopo: 'allegati' }).errore, /chi decide/); assert.match(q({ tipo: 'cartella', scopo: 'allegati', di: 'titolare' }).esito.testo, /allegati creata/); assert.ok(m.doc('servizio/impostazioni').allegatiId);
 });
