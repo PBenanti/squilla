@@ -146,3 +146,12 @@ test('Claude: ha la precedenza, schema nella sua forma, errori leggibili', () =>
   m.G.claude = () => ({ stato: 400, msg: 'Your credit balance is too low' }); q('b'); m.passa('2026-12-23T09:02:00Z'); assert.match(m.doc('richieste/b').errore, /credito di Claude/);
   m.G.claude = () => ({ stato: 401, msg: 'invalid x-api-key' }); q('c'); m.passa('2026-12-23T09:03:00Z'); assert.match(m.doc('richieste/c').errore, /chiave di Claude non è valida/);
 });
+test('Invito senza un nome: il titolo nasce dagli altri dati', () => {
+  const m = pulito(); m.prop.CLAUDE_KEY = 'C'; m.c.avvia();
+  const q = (id, testo) => m.metti('richieste/' + id, { di: 'titolare', tipo: 'invito', stato: 'attesa', testo, creatoIl: '2026-12-23T09:00:30Z' });
+  const vuoto = { titolo: '', tipo: 'conferenza', committente: '', contatto: '', luogo: '', inizio: '', fine: '', ora: '', oraFine: '', compenso: '', note: '' };
+  m.G.claude = () => ({ ...vuoto, committente: 'Fondazione Esempio', inizio: '2027-02-18' }); q('a', 'Vorremmo invitarla a tenere una relazione'); m.passa('2026-12-23T09:01:00Z');
+  assert.equal(m.doc('richieste/a').stato, 'fatta'); assert.match(m.doc('richieste/a').esito.titolo, /Fondazione Esempio$/); assert.match(m.G.chieste[0].messages[0].content, /Vorremmo invitarla a tenere una relazione/);
+  m.G.claude = () => vuoto; q('b', 'Buon Natale'); m.passa('2026-12-23T09:02:00Z'); assert.match(m.doc('richieste/b').errore, /non ho riconosciuto un impegno/);
+  q('c', '  '); m.passa('2026-12-23T09:03:00Z'); assert.match(m.doc('richieste/c').errore, /arrivato vuoto/); assert.equal(m.G.chieste.length, 2);
+});

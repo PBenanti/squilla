@@ -245,6 +245,7 @@ function gemini_(p) {
 function materiale_(r) {
   const d = { nomi: CONFIG.nomi, oggi: adesso_().oggi, testo: r.testo || '' };
   if (!SCHEMI[r.tipo]) throw new Error('Richiesta sconosciuta');
+  if (r.tipo === 'invito' && !d.testo.trim()) throw new Error('Il testo è arrivato vuoto: lo incolli di nuovo');
   if (r.tipo === 'verbale') {
     const v = leggiDoc_('verbali', r.verbaleId);
     if (!v || (r.di !== 'titolare' && !v.condiviso)) throw new Error('Questo verbale non è condiviso');

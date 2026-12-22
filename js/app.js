@@ -7,7 +7,7 @@ import { preparaCampanaro, manifesto, VIVO } from './campanaro.js';
 import { manualeIniziale, geminiFinto } from './esempi.js';
 import { SIMBOLI } from './simboli.js';
 
-export const VERSIONE = '0.4.1';
+export const VERSIONE = '0.4.2';
 const $ = (s, r = document) => r.querySelector(s);
 const RADICE = $('#app'), FIN = $('#finestra');
 

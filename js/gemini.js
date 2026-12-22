@@ -20,7 +20,7 @@ const blocco = (nome, t) => `<<<${nome}\n${String(t || '').replace(/<<<|>>>/g, '
 
 export function domanda(tipo, d) {
   const chi = `Lavorano insieme ${d.nomi.titolare}, che decide, e ${d.nomi.assistente}, che lo assiste. Oggi è ${d.oggi}.`;
-  if (tipo === 'invito') return `${chi}\nEstrai dal testo i dati di un impegno proposto a ${d.nomi.titolare}. ${REGOLA}\nDate nel formato AAAA-MM-GG, ore HH:MM. Se l’anno manca, usa la prima data futura compatibile. "titolo": nome breve dell’iniziativa. "contatto": nome, email e telefono di chi scrive. "note": al massimo tre frasi con ciò che viene chiesto, le scadenze e le condizioni.\n${blocco('TESTO', d.testo)}`;
+  if (tipo === 'invito') return `${chi}\nEstrai dal testo i dati di un impegno proposto a ${d.nomi.titolare}. ${REGOLA}\nDate nel formato AAAA-MM-GG, ore HH:MM. Se l’anno manca, usa la prima data futura compatibile. "titolo": nome dell’iniziativa, se c’è; altrimenti componi tu un titolo breve con ciò che viene chiesto e chi lo chiede, per esempio “Relazione per la Fondazione Rossi”. Resta vuoto solo se il testo non propone alcun impegno. "contatto": nome, email e telefono di chi scrive. "note": al massimo tre frasi con ciò che viene chiesto, le scadenze e le condizioni.\n${blocco('TESTO', d.testo)}`;
   if (tipo === 'verbale') return `${chi}\nLeggi gli appunti di una riunione ed elenca solo le azioni che spettano a ${d.nomi.titolare} o a ${d.nomi.assistente}, comprese quelle dette di passaggio. ${REGOLA}\nOgni azione comincia con un verbo all’infinito ed è comprensibile da sola. "responsabile": "titolare" per ${d.nomi.titolare}, "assistente" per ${d.nomi.assistente}; le cose organizzative senza un nome vanno all’assistente. "scadenza": AAAA-MM-GG solo se risulta dal testo. Se non ci sono azioni, restituisci un elenco vuoto.\n${blocco('APPUNTI', d.testo)}`;
   return `${chi}\nScrivi in italiano il testo di una mail che parte a nome di ${d.nomi.titolare}. ${REGOLA.replace('resta una stringa vuota', 'va indicato nel testo come [da completare: che cosa]')}\nTono cortese e diretto, frasi semplici, niente complimenti di maniera, niente elenchi, niente oggetto. Se la mail ricevuta è in un’altra lingua, rispondi in quella lingua. Chiudi con la firma, se è indicata.\n${blocco('INDICAZIONI', d.istruzione)}\n${blocco('PRATICA', d.pratica)}\n${blocco('MAIL_RICEVUTA', d.testo)}\n${blocco('REGOLE_E_MODELLI', d.manuale)}\n${blocco('FIRMA', d.firma)}`;
 }
@@ -32,6 +32,8 @@ export function controlla(tipo, r) {
   if (tipo === 'invito') {
     const p = { titolo: s(o.titolo, 200), tipo: TIPI[o.tipo] ? o.tipo : 'altro', committente: s(o.committente, 200), contatto: s(o.contatto, 300), luogo: s(o.luogo, 200), inizio: giorno(o.inizio), fine: giorno(o.fine), ora: orario(o.ora), oraFine: orario(o.oraFine), compenso: s(o.compenso, 200), note: s(o.note, 2000) };
     if (p.fine && (!p.inizio || p.fine <= p.inizio)) p.fine = '';
+    /* Un invito può non avere un nome: bastano gli altri dati, il titolo si corregge prima di creare la pratica. */
+    if (!p.titolo && (p.committente || p.inizio || p.luogo)) p.titolo = `${p.tipo === 'altro' ? 'Invito' : TIPI[p.tipo]}${p.committente ? `, ${p.committente}` : p.luogo ? `, ${p.luogo}` : ''}`.slice(0, 200);
     if (!p.titolo) throw new Error('Nel testo non ho riconosciuto un impegno');
     return p;
   }
