@@ -11,12 +11,24 @@ const codice = montaCampanaro({ campanaro: leggi('servizio/campanaro.js'), domin
 
 /* Un Google in miniatura: archivio, posta, agenda e avvisi. */
 function mondo(oraIso) {
-  const D = {}, inviati = [], prop = {}, trigger = [], G = { fili: [], eventi: [], morti: [], riunioni: [], note: {}, file: {}, gemini: null, chieste: [] }; let ora = new Date(oraIso);
+  const D = {}, inviati = [], prop = {}, trigger = [], G = { fili: [], eventi: [], morti: [], riunioni: [], note: {}, file: {}, gemini: null, chieste: [], drive: {}, spedite: [], posta: 200, n: 0 }; let ora = new Date(oraIso);
   class Data extends Date { constructor(...a) { a.length ? super(...a) : super(+ora); } static now() { return +ora; } }
   const val = (v) => ('timestampValue' in v ? v.timestampValue : 'integerValue' in v ? +v.integerValue : Object.values(v)[0]);
   const risp = (c, o) => ({ getResponseCode: () => c, getContentText: () => JSON.stringify(o) });
   const fetch = (u, o) => {
+    if (u.includes('/upload/gmail/')) { if (G.posta !== 200) { if (!G.posta) throw new Error('timeout'); return risp(G.posta, { error: { message: 'no' } }); } G.spedite.push(o.payload); return risp(200, { id: 'M', threadId: 'NUOVO' }); }
+    if (u.includes('/upload/drive/')) { const t = o.payload.testo, c = t.split('\r\n\r\n'), id = `copia${String(G.n += 1).padStart(8, '0')}`, meta = JSON.parse(c[1].split('\r\n--')[0]); G.drive[id] = { id, ...meta, contenuto: c.slice(2).join('\r\n\r\n').replace(/\r\n--squillacopia\w+--$/, '') }; return risp(200, { id, size: '1', webViewLink: 'https://drive/x' }); }
     const b = o.payload && JSON.parse(o.payload);
+    if (u.endsWith('/messages?maxResults=1&q=in%3Ainbox')) return G.vecchiPermessi ? risp(403, { error: { message: 'Metadata scope' } }) : risp(200, {});
+    if (u.startsWith('https://www.googleapis.com/drive/v3/files') && !u.includes('D1') && !u.includes('ALTRUI')) {
+      const id = (u.match(/files\/([\w-]+)/) || [])[1], q = decodeURIComponent(u);
+      if (o.method === 'post') { const n = `cartella${String(G.n += 1).padStart(6, '0')}`; G.drive[n] = { id: n, ...b }; return risp(200, { id: n }); }
+      if (o.method === 'patch') { Object.assign(G.drive[id], b); return risp(200, {}); }
+      if (!id) { const m = q.match(/'([\w-]+)' in parents/)[1]; return risp(200, { files: Object.values(G.drive).filter((f) => (f.parents || []).includes(m) && !f.trashed) }); }
+      const f = G.drive[id]; if (!f) return risp(404, { error: { message: 'File not found' } });
+      if (u.includes('alt=media') || u.includes('/export')) return { getResponseCode: () => 200, getContentText: () => f.contenuto, getBlob: () => ({ getBytes: () => [...Buffer.from(f.contenuto || '')] }) };
+      return risp(200, f);
+    }
     if (u.includes('generativelanguage')) { assert.ok(!o.headers.Authorization); assert.equal(o.headers['x-goog-api-key'], 'K'); G.chieste.push(b.contents[0].parts[0].text); const x = G.gemini(b); return typeof x === 'number' ? risp(x, { error: { message: 'no' } }) : risp(200, { candidates: [{ content: { parts: [{ text: 'penso', thought: true }, { text: JSON.stringify(x) }] } }] }); }
     if (u.includes('api.anthropic.com')) { assert.ok(!o.headers.Authorization); assert.equal(o.headers['x-api-key'], 'C'); assert.equal(o.headers['anthropic-version'], '2023-06-01'); G.chieste.push(b); const x = G.claude(b); return x.stato ? risp(x.stato, { error: { message: x.msg } }) : risp(200, { stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: 'x' }, { type: 'text', text: JSON.stringify(x) }] }); }
     if (u.includes('/conferenceRecords?')) return risp(200, { conferenceRecords: G.riunioni });
@@ -45,12 +57,12 @@ function mondo(oraIso) {
     if (u.includes('calendar')) return risp(200, { items: G.eventi });
     throw new Error(u);
   };
-  const c = vm.createContext({ console: { log() {}, warn() {}, error(...a) { throw a[1]; } }, Date: Data, UrlFetchApp: { fetch }, Utilities: { getUuid: () => Math.random().toString(16) }, LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+  const c = vm.createContext({ console: { log() {}, warn() {}, error(...a) { throw a[1]; } }, Date: Data, UrlFetchApp: { fetch }, Utilities: { getUuid: () => Math.random().toString(16).replace('0.', ''), sleep: (n) => { ora = new Date(+ora + n); G.dorme?.(); }, base64Encode: (x) => Buffer.from(x).toString('base64'), base64DecodeWebSafe: (x) => Buffer.from(x, 'base64url'), newBlob: (x) => ({ testo: x, getBytes() { return this; }, getDataAsString: (c) => (c === 'UTF-8' ? Buffer.from(x).toString('utf8') : Buffer.from(x).toString('latin1')) }) }, LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => prop[k] ?? null, setProperty: (k, v) => { assert.equal(typeof v, 'string'); prop[k] = v; } }) },
     ScriptApp: { getOAuthToken: () => 'T', getProjectTriggers: () => [...trigger], deleteTrigger: (t) => trigger.splice(trigger.indexOf(t), 1), newTrigger: (n) => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => trigger.push(n) }) }) }) } });
   vm.runInContext(codice, c);
   const metti = (k, o) => { D[k] = vm.runInContext('campi_', c)(o); };
-  return { D, inviati, prop, trigger, G, metti, c, passa: (iso) => { ora = new Date(iso); c.ogniMinuto(); }, doc: (k) => vm.runInContext('doc_', c)(D[k]), reg: (chi, azione, oggetto, rif = '', quando) => metti('registro/' + Math.random(), { chi, azione, oggetto, rif, quando: { istante: quando } }) };
+  return { D, inviati, prop, trigger, G, metti, c, passa: (iso) => { ora = new Date(iso); c.ogniMinuto(); }, doc: (k) => vm.runInContext('doc_', c)(D[k]), reg: (chi, azione, oggetto, rif = '', quando) => metti('registro/r' + String(Math.random()).slice(2), { chi, azione, oggetto, rif, quando: { istante: quando } }) };
 }
 const pulito = () => { const m = mondo('2026-12-23T09:00:00Z'); m.metti('dispositivi/T', { ruolo: 'titolare' }); m.metti('dispositivi/A', { ruolo: 'assistente' }); m.metti('servizio/impostazioni', { briefing: false }); return m; };
 
@@ -163,3 +175,65 @@ test('Prenotazione e briefing di viaggio passano dallo script', () => {
   assert.equal(m.doc('richieste/a').esito.tappe[0].a, 'Siena'); assert.equal(m.doc('richieste/a').testo, '');
   assert.ok(m.doc('briefing/2026-12-23-titolare').righe.some((r) => r.testo === 'Oggi in viaggio: Treno Roma–Siena, ore 15:05.'));
 });
+
+/* ---------- 0.6.0 ---------- */
+const inMail = (o = {}) => {
+  const m = pulito(); m.c.avvia(); m.inviati.length = 0;
+  m.metti('pratiche/p', { titolo: 'Lezione', stato: 'accettato', postaThread: 'T9', postaOggetto: 'Invito', postaMsgId: '<9@x>' });
+  m.metti('decisioni/d', { stato: 'attesa', praticaId: 'p', autonoma: true, attesaEntro: '2026-12-30', aggiornatoIl: 'V1', bozza: { a: 'u@t.it', cc: '', oggetto: 'Re: Invito', testo: 'Sì, perché no? 😀' }, ...o });
+  m.invia = (x = {}) => m.metti('richieste/r', { di: 'assistente', tipo: 'invio', decisioneId: 'd', versione: 'V1', stato: 'attesa', creatoIl: '2026-12-23T09:00:30Z', ...x });
+  return m;
+};
+const corpoDi = (t) => Buffer.from(t.split('Content-Transfer-Encoding: base64\r\n\r\n')[1].split('\r\n--')[0].replace(/\s/g, ''), 'base64').toString();
+test('invio dell’assistente: parte una volta, nel thread, e resta traccia', () => {
+  const m = inMail(); m.invia(); m.passa('2026-12-23T09:01:00Z'); m.passa('2026-12-23T09:02:00Z');
+  assert.equal(m.G.spedite.length, 1); assert.match(m.G.spedite[0], /\{"threadId":"T9"\}/); assert.match(m.G.spedite[0], /In-Reply-To: <9@x>/); assert.equal(corpoDi(m.G.spedite[0]), 'Sì, perché no? 😀');
+  const d = m.doc('decisioni/d'); assert.deepEqual([d.stato, d.inviataDa, d.vista], ['si', 'assistente', true]); assert.ok(!m.D['richieste/r']);
+  const a = Object.keys(m.D).filter((k) => k.startsWith('attivita/')).map(m.doc); assert.deepEqual([a.length, a[0].attesaDi, a[0].scadenza], [1, 'u@t.it', '2026-12-30']);
+  const r = Object.keys(m.D).filter((k) => k.startsWith('registro/')).map(m.doc); assert.deepEqual([r[0].chi, r[0].azione], ['assistente', 'ha inviato una mail']);
+});
+test('invio: casi in cui non deve partire', () => {
+  const prova = (o, x, atteso, imp) => { const m = inMail(o); if (imp) m.metti('servizio/impostazioni', { briefing: false, ...imp }); m.invia(x); m.passa('2026-12-23T09:01:00Z'); assert.equal(m.G.spedite.length, 0); assert.match(m.doc('richieste/r').errore, atteso); return m; };
+  prova({}, { versione: 'V0' }, /è cambiata/); prova({ stato: 'si' }, {}, /già inviata/); prova({}, {}, /disattivato/, { invioDiretto: false });
+  prova({ bozza: { a: 'u@t.it', oggetto: 'x', testo: 'Gentile {nome}' } }, {}, /\{nome\}/); prova({ bozza: { a: 'no', oggetto: 'x', testo: 'x' } }, {}, /indirizzo/);
+  const m = inMail(); m.G.posta = 400; m.invia(); m.passa('2026-12-23T09:01:00Z'); assert.match(m.doc('richieste/r').errore, /non ha accettato/); assert.equal(m.doc('decisioni/d').stato, 'attesa');
+  const n = inMail(); n.G.posta = 0; n.invia(); n.passa('2026-12-23T09:01:00Z'); assert.match(n.doc('richieste/r').errore, /posta inviata/);
+  const k = inMail(); k.invia({ stato: 'inviando' }); k.passa('2026-12-23T09:01:00Z'); assert.equal(k.G.spedite.length, 0); assert.match(k.doc('richieste/r').errore, /si è interrotto/);
+  const t = inMail(); t.metti('servizio/impostazioni', { briefing: false, invioDiretto: false }); t.invia({ di: 'titolare' }); t.passa('2026-12-23T09:01:00Z'); assert.equal(t.G.spedite.length, 1);
+});
+test('allegati: solo file della cartella o già condivisi con l’assistente', () => {
+  const f = (id, o) => ({ id, name: `${id}.jpg`, mimeType: 'image/jpeg', size: '3', contenuto: 'abc', ...o }), al = (...x) => ({ bozza: { a: 'u@t.it', oggetto: 'x', testo: 'x', allegati: x.map((id) => ({ id, nome: id })) } });
+  const D = { cartellaAA1: { id: 'cartellaAA1', mimeType: 'application/vnd.google-apps.folder' }, sotto00001: { id: 'sotto00001', name: 'Foto', mimeType: 'application/vnd.google-apps.folder', parents: ['cartellaAA1'] },
+    fotoprof01: f('fotoprof01', { name: 'Fotò "1".jpg', parents: ['sotto00001'] }), biografia1: f('biografia1', { name: 'Bio', mimeType: 'application/vnd.google-apps.document', parents: ['cartellaAA1'], size: undefined }), privato001: f('privato001'), condiviso1: f('condiviso1', { permissions: [{ emailAddress: 'staff@x.it' }] }), grande0001: f('grande0001', { permissions: [{ type: 'domain' }], size: '19000000' }) };
+  const con = (...x) => { const m = inMail(al(...x)); m.G.drive = structuredClone(D); m.metti('servizio/impostazioni', { briefing: false, allegatiId: 'cartellaAA1' }); m.invia(); m.passa('2026-12-23T09:01:00Z'); return m; };
+  const m = con('fotoprof01', 'biografia1', 'condiviso1'); assert.deepEqual(m.doc('servizio/allegati').voci.map((x) => [x.nome, x.cartella]), [['Bio', ''], ['Fotò "1".jpg', 'Foto']]);
+  const s = m.G.spedite[0]; assert.match(s, /multipart\/mixed; boundary="squilla_3_/); assert.match(s, /filename="Foto _1_\.jpg";\r\n filename\*=UTF-8''Fot%C3%B2%20_1_\.jpg/); assert.match(s, /application\/pdf[\s\S]*filename="Bio\.pdf"/); assert.equal(s.match(/\r\nYWJj\r\n/g).length, 3);
+  assert.match(con('privato001').doc('richieste/r').errore, /non è condiviso con Anna/); assert.match(con('grande0001').doc('richieste/r').errore, /18 MB/); assert.match(con('manca00001').doc('richieste/r').errore, /non si trova/);
+});
+test('traduzione: legge l’ultima mail ricevuta, solo con l’etichetta', () => {
+  const m = inMail(); m.prop.CLAUDE_KEY = 'C'; const b = (t) => Buffer.from(t).toString('base64url'), msg = (from, corpo, labelIds = ['L']) => ({ labelIds, internalDate: '1766480000000', payload: { mimeType: 'multipart/alternative', headers: [{ name: 'From', value: from }], parts: [{ mimeType: 'text/html', body: { data: b(corpo) } }] } });
+  const q = (id, o) => m.metti('richieste/' + id, { di: 'assistente', tipo: 'traduci', praticaId: 'p', lingua: 'italiano', stato: 'attesa', testo: '', creatoIl: '2026-12-23T09:00:30Z', ...o });
+  m.G.fili = [{ id: 'T9', messages: [msg('U <u@t.it>', '<style>x{}</style><p>Caf&eacute; &amp; thé</p><div>On Mon, 1 Dec 2026, Paolo wrote:</div><blockquote>vecchio</blockquote>'), msg('capo@x.it', '<p>mia</p>')] }];
+  m.G.claude = () => ({ lingua: 'francese', testo: 'Caffè e tè' }); q('a'); m.passa('2026-12-23T09:01:00Z');
+  const e = m.doc('richieste/a').esito, c = m.G.chieste[0].messages[0].content; assert.deepEqual([e.testo, e.lingua, e.da], ['Caffè e tè', 'francese', 'U']); assert.match(c, /Traduci in italiano[\s\S]*Café & thé/); assert.ok(!/vecchio|mia|x\{\}/.test(c));
+  m.G.fili[0].messages.forEach((x) => { x.labelIds = []; }); q('b'); m.passa('2026-12-23T09:02:00Z'); assert.match(m.doc('richieste/b').errore, /etichetta/);
+  q('c', { testo: 'parola '.repeat(3000), lingua: 'klingon' }); m.passa('2026-12-23T09:03:00Z'); assert.equal(m.doc('richieste/c').esito.tagliato, true); assert.match(m.G.chieste[1].messages[0].content, /Traduci in italiano/);
+});
+test('dopo una richiesta resta in ascolto nello stesso minuto', () => {
+  const m = inMail(); let n = 0; m.G.dorme = () => { if ((n += 1) === 2) m.invia(); }; m.metti('richieste/z', { di: 'titolare', tipo: 'allegati', stato: 'attesa', creatoIl: '2026-12-23T09:00:30Z' });
+  m.passa('2026-12-23T09:01:00Z'); assert.equal(m.G.spedite.length, 1); assert.ok(n < 14); const q = inMail(); q.G.dorme = () => assert.fail('non deve attendere'); q.passa('2026-12-23T09:01:00Z');
+});
+test('copia settimanale e ripristino', () => {
+  const m = inMail(); m.metti('riservate/p', { testo: 'segreta' }); m.reg('titolare', 'ha risposto sì', 'x', '', '2026-12-20T09:00:00Z'); m.passa('2026-12-23T09:01:00Z'); m.passa('2026-12-29T09:01:00Z');
+  let v = m.doc('servizio/copie').voci; assert.equal(v.length, 1); m.passa('2026-12-30T09:02:00Z'); v = m.doc('servizio/copie').voci; assert.equal(v.length, 2);
+  const id = v[0].id; assert.match(m.G.drive[id].contenuto, /segreta/); assert.equal(m.G.drive[m.G.drive[id].parents[0]].name, 'Squilla, copie di sicurezza');
+  const ripristina = (x) => { m.metti('richieste/R', { di: 'titolare', tipo: 'ripristino', copiaId: id, modo: 'manca', stato: 'attesa', creatoIl: '2026-12-31T09:00:00Z', ...x }); m.passa('2026-12-31T09:01:00Z'); return m.doc('richieste/R'); };
+  const reg = Object.keys(m.D).find((k) => k.startsWith('registro/')); delete m.D['pratiche/p']; delete m.D[reg]; m.metti('riservate/p', { testo: 'nuova' }); m.metti('decisioni/d', { stato: 'si', inviataIl: 'x' });
+  assert.match(ripristina().esito.testo, /2 voci/); assert.equal(m.doc('pratiche/p').titolo, 'Lezione'); assert.equal(m.doc('riservate/p').testo, 'nuova'); assert.ok(m.D[reg].quando.timestampValue);
+  assert.match(m.doc('servizio/copie').voci[0].nome, /prima-del-ripristino/);
+  assert.match(ripristina({ modo: 'tutto' }).esito.testo, /una voce/); assert.equal(m.doc('riservate/p').testo, 'segreta'); assert.equal(m.doc('decisioni/d').stato, 'si');
+  assert.match(ripristina({ di: 'assistente' }).errore, /spetta/); assert.match(ripristina({ copiaId: 'altro' }).errore, /non è fra quelle/);
+  const t = JSON.stringify({ app: 'Squilla', dati: { pratiche: [{ id: 'nuova', titolo: 'Dal file' }, { id: '../x', titolo: 'no' }] } }); [t.slice(0, 20), t.slice(20)].forEach((x, i) => m.metti('richieste/k' + i, { di: 'titolare', tipo: 'pezzo', per: 'R', n: i, testo: x, stato: 'attesa' }));
+  assert.match(ripristina({ copiaId: '', pezzi: 3 }).errore, /non è arrivato intero/); assert.match(ripristina({ copiaId: '', pezzi: 2 }).esito.testo, /una voce/); assert.equal(m.doc('pratiche/nuova').titolo, 'Dal file'); assert.ok(!m.D['richieste/k0'] && !Object.keys(m.D).some((k) => k.includes('..')));
+});
+test('senza il nuovo manifest avvia si ferma e lo dice', () => { const m = pulito(); m.G.vecchiPermessi = true; assert.throws(() => m.c.avvia(), /appsscript\.json/); });

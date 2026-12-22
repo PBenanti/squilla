@@ -7,6 +7,8 @@ const CONFIG = {/*CONFIG*/};
 function avvia() {
   ferma();
   leggiDoc_('servizio', 'impostazioni');
+  try { chiama_('https://gmail.googleapis.com/gmail/v1/users/me/messages?maxResults=1&q=in%3Ainbox'); }
+  catch (e) { if (e.stato === 403) throw new Error('Mancano i nuovi permessi: copi da Squilla anche il manifest (appsscript.json), salvi ed esegua di nuovo avvia. Dettaglio: ' + e.message); throw e; }
   const p = PropertiesService.getScriptProperties();
   if (!p.getProperty('ultimo')) p.setProperty('ultimo', new Date().toISOString());
   ScriptApp.newTrigger('ogniMinuto').timeBased().everyMinutes(1).create();
@@ -29,7 +31,14 @@ function ogniMinuto() {
     prova('briefing', () => briefing_(p, imp));
     if (ora - Number(p.getProperty('postaAl') || 0) > 5 * 60e3 - 5e3) { p.setProperty('postaAl', String(ora)); prova('posta', posta_); }
     if (ora - Number(p.getProperty('verbaliAl') || 0) > 15 * 60e3 - 5e3) { p.setProperty('verbaliAl', String(ora)); prova('verbali', verbali_); }
-    prova('modello', () => gemini_(p));
+    if (ora - Number(p.getProperty('allegatiAl') || 0) > 15 * 60e3 - 5e3) { p.setProperty('allegatiAl', String(ora)); prova('allegati', () => elencaAllegati_(imp)); }
+    if (ora - Number(p.getProperty('copiaAl') || 0) > 7 * 864e5 && ora - Number(p.getProperty('copiaProva') || 0) > 36e5) {
+      p.setProperty('copiaProva', String(ora)); prova('copia', () => { copia_(); p.setProperty('copiaAl', String(ora)); });
+    }
+    /* Se qualcuno sta lavorando, si resta in ascolto per il resto del minuto: la richiesta successiva non deve aspettare. */
+    let lavoro = 0, ultima = Date.now();
+    prova('richieste', () => { lavoro = richieste_(p, imp); });
+    while (lavoro !== 0 && Date.now() - ora < 48e3 && Date.now() - ultima < 24e3) { Utilities.sleep(4000); prova('richieste', () => { if (richieste_(p, imp)) ultima = Date.now(); }); }
     if (errori.length || ora - Number(p.getProperty('battitoAl') || 0) > 10 * 60e3) { p.setProperty('battitoAl', String(ora)); prova('battito', () => battito_(errori.join(' | ').slice(0, 400))); }
   } finally { chiave.releaseLock(); }
 }
@@ -78,8 +87,8 @@ function cerca_(raccolta, filtri, ordine, limite) {
 function scrittura_(raccolta, id, dati, nuovo) {
   return { update: { name: `${BASE_}/${raccolta}/${id}`, fields: campi_(dati) }, updateMask: { fieldPaths: Object.keys(dati) }, ...(nuovo ? { currentDocument: { exists: false } } : {}) };
 }
-function voce_(azione, oggetto, rif) {
-  return { update: { name: `${BASE_}/registro/s${Utilities.getUuid().replace(/-/g, '')}`, fields: campi_({ chi: 'servizio', azione, oggetto, rif }) }, updateTransforms: [{ fieldPath: 'quando', setToServerValue: 'REQUEST_TIME' }] };
+function voce_(azione, oggetto, rif, chi) {
+  return { update: { name: `${BASE_}/registro/s${Utilities.getUuid().replace(/-/g, '')}`, fields: campi_({ chi: chi || 'servizio', azione, oggetto, rif: rif || '' }) }, updateTransforms: [{ fieldPath: 'quando', setToServerValue: 'REQUEST_TIME' }] };
 }
 function scrivi_(writes) { return chiama_(FS_ + ':commit', 'post', { writes }); }
 function salva_(raccolta, id, dati) { scrivi_([scrittura_(raccolta, id, dati)]); }
@@ -115,7 +124,7 @@ function suona_(p, imp) {
 function avvisa_(ruolo, a) {
   const d = cerca_('dispositivi', [['ruolo', 'EQUAL', ruolo]]);
   if (!d.length) return;
-  const dec = ruolo === 'titolare' ? cerca_('decisioni', [['stato', 'EQUAL', 'attesa']]) : cerca_('decisioni', [['vista', 'EQUAL', false]]).filter((x) => x.stato !== 'attesa');
+  const dec = ruolo === 'titolare' ? cerca_('decisioni', [['stato', 'EQUAL', 'attesa']]).filter((x) => !x.autonoma) : cerca_('decisioni', [['vista', 'EQUAL', false]]).filter((x) => x.stato !== 'attesa');
   const conta = String(dec.filter((x) => !x.archiviata).length);
   d.forEach((x) => {
     try {
@@ -231,17 +240,166 @@ function motore_() {
   if (k('GEMINI_KEY')) return { nome: 'Gemini', chiave: k('GEMINI_KEY'), modello: k('GEMINI_MODELLO') || 'gemini-3.8-flash' };
   return null;
 }
-function gemini_(p) {
-  const l = cerca_('richieste', [['stato', 'EQUAL', 'attesa']], null, 5);
+/* Le richieste dell'app, nell'ordine di arrivo. Restituisce quante ne ha lavorate. */
+function richieste_(p, imp) {
+  const l = cerca_('richieste', [['stato', 'EQUAL', 'attesa']]).filter((r) => r.tipo !== 'pezzo').sort((a, b) => String(a.creatoIl).localeCompare(String(b.creatoIl))).slice(0, 5);
+  cerca_('richieste', [['stato', 'EQUAL', 'inviando']]).forEach((r) => chiudi_(r, { stato: 'errore', errore: 'L’invio si è interrotto: controlli nella posta inviata se la mail è partita' }));
   l.forEach((r) => {
     let esito;
-    try { esito = { stato: 'fatta', esito: controlla(r.tipo, chiediModello_(p, r.tipo, materiale_(r))) }; }
-    catch (e) { console.warn('modello', e.message); esito = { stato: 'errore', errore: e.message.slice(0, 300) }; }
-    try { scrivi_([{ ...scrittura_('richieste', r.id, { ...esito, testo: '', ...firmato_() }), currentDocument: { exists: true } }]); } catch (e) { if (e.stato !== 404 && e.stato !== 400) throw e; }
-    if (Date.now() - new Date(r.creatoIl) > 9e4) avvisa_(r.di, { titolo: esito.stato === 'fatta' ? 'La proposta è pronta' : 'La richiesta non è riuscita', corpo: esito.stato === 'fatta' ? 'Il risultato è da controllare.' : esito.errore, vai: '#/oggi' });
+    try {
+      if (r.tipo === 'invio') { invio_(r, imp); scrivi_([{ delete: `${BASE_}/richieste/${r.id}` }]); return; }
+      if (r.tipo === 'copia') esito = { testo: copia_().detto };
+      else if (r.tipo === 'ripristino') esito = { testo: ripristina_(r) };
+      else if (r.tipo === 'allegati') { elencaAllegati_(leggiDoc_('servizio', 'impostazioni') || {}); esito = { testo: 'Elenco degli allegati aggiornato.' }; }
+      else { const d = materiale_(r); esito = { ...controlla(r.tipo, chiediModello_(p, r.tipo, d)), ...(d.mail || {}), ...(d.tagliato ? { tagliato: true } : {}) }; }
+      esito = { stato: 'fatta', esito };
+    } catch (e) { console.warn(r.tipo, e.message); esito = { stato: 'errore', errore: e.message.slice(0, 300) }; }
+    chiudi_(r, esito);
+    if (Date.now() - new Date(r.creatoIl) > 9e4 || (r.tipo === 'invio' && esito.stato === 'errore')) avvisa_(r.di, { titolo: esito.stato === 'fatta' ? (SCHEMI[r.tipo] ? 'La proposta è pronta' : 'Fatto') : r.tipo === 'invio' ? 'La mail non è partita' : 'La richiesta non è riuscita', corpo: esito.stato !== 'fatta' ? esito.errore : SCHEMI[r.tipo] ? 'Il risultato è da controllare.' : esito.esito.testo, vai: '#/oggi' });
+  });
+  return l.length;
+}
+function chiudi_(r, esito) {
+  try { scrivi_([{ ...scrittura_('richieste', r.id, { ...esito, testo: '', ...firmato_() }), currentDocument: { exists: true } }]); } catch (e) { if (e.stato !== 404 && e.stato !== 400) throw e; }
+}
+
+/* ---------- invio: la mail parte dalla casella di chi decide ---------- */
+const DRIVE_ = 'https://www.googleapis.com/drive/v3/files';
+function invio_(r, imp) {
+  if (r.di !== 'titolare' && imp.invioDiretto === false) throw new Error('L’invio senza approvazione è disattivato nelle Impostazioni');
+  const d = leggiDoc_('decisioni', r.decisioneId);
+  if (!d || !d.bozza || d.archiviata) throw new Error('La bozza non c’è più');
+  if (d.stato !== 'attesa') throw new Error('Questa mail risulta già inviata o ritirata');
+  if (r.versione !== d.aggiornatoIl) throw new Error('La bozza è cambiata nel frattempo: la rilegga e la invii di nuovo');
+  const b = d.bozza, resti = segnapostoRimasti(b.testo);
+  if (resti.length) throw new Error(`Nel testo è rimasto ${resti.join(' ')}`);
+  const p = d.praticaId ? leggiDoc_('pratiche', d.praticaId) : null, filo = p && p.postaThread && senzaRe(b.oggetto) === senzaRe(p.postaOggetto) ? p.postaThread : '';
+  const mail = componi({ ...b, allegati: allegati_(b.allegati || [], r.di), msgId: p ? p.postaMsgId : '', rif: p ? p.postaRif : '' });
+  salva_('richieste', r.id, { stato: 'inviando' });
+  let m;
+  try { m = spedisci_(mail, filo); } catch (e) { throw e.stato ? new Error(`Gmail non ha accettato la mail: ${e.message}`) : new Error('Gmail non ha risposto: controlli nella posta inviata se la mail è partita'); }
+  const ora = new Date().toISOString(), w = [scrittura_('decisioni', r.decisioneId, { stato: 'si', inviataIl: ora, decisaIl: ora, inviataDa: r.di, vista: r.di === 'assistente', ...firmato_() }), voce_('ha inviato una mail', b.oggetto, d.praticaId, r.di)];
+  if (d.attesaEntro) w.push(scrittura_('attivita', `i${Utilities.getUuid().replace(/-/g, '')}`, { titolo: `Risposta attesa: ${p ? p.titolo : b.oggetto}`, responsabile: 'assistente', stato: 'attesa', attesaDi: b.a, scadenza: d.attesaEntro, praticaId: d.praticaId || '', daPosta: true, ...firmato_(true) }));
+  if (p && !p.postaThread && m.threadId) w.push(scrittura_('pratiche', d.praticaId, { postaThread: m.threadId, postaOggetto: b.oggetto, postaA: b.a, ...firmato_() }));
+  try { scrivi_(w); } catch (e) { console.error(e); throw new Error('La mail è partita, ma Squilla non è riuscita a registrarla: non la invii di nuovo'); }
+}
+function spedisci_(mail, filo) {
+  const conf = 'squillainvio' + Utilities.getUuid().replace(/-/g, '');
+  const r = UrlFetchApp.fetch('https://gmail.googleapis.com/upload/gmail/v1/users/me/messages/send?uploadType=multipart', {
+    method: 'post', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, contentType: `multipart/related; boundary=${conf}`,
+    payload: `--${conf}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(filo ? { threadId: filo } : {})}\r\n--${conf}\r\nContent-Type: message/rfc822\r\n\r\n${mail}\r\n--${conf}--`,
+  });
+  return leggiRisposta_(r);
+}
+function leggiRisposta_(r) {
+  const stato = r.getResponseCode(), t = r.getContentText();
+  if (stato >= 300) { let m = t.slice(0, 200); try { m = JSON.parse(t).error.message; } catch (e) { /* testo semplice */ } const err = new Error(`${stato} ${m}`); err.stato = stato; throw err; }
+  return t ? JSON.parse(t) : {};
+}
+/* L'assistente allega ciò che può già aprire da sé, oppure ciò che sta nella cartella degli allegati. */
+function allegati_(lista, di) {
+  if (lista.length > 10) throw new Error('Gli allegati sono più di dieci');
+  const pronti = lista.length ? ((leggiDoc_('servizio', 'allegati') || {}).voci || []).map((x) => x.id) : []; let peso = 0;
+  return lista.map((x) => {
+    if (!/^[\w-]{10,}$/.test(x.id)) throw new Error(`L’allegato “${x.nome}” non è valido`);
+    let f; try { f = chiama_(`${DRIVE_}/${x.id}?supportsAllDrives=true&fields=${encodeURIComponent('id,name,mimeType,size,trashed,owners(emailAddress),permissions(emailAddress,type)')}`); }
+    catch (e) { if (e.stato === 404) throw new Error(`L’allegato “${x.nome}” non si trova in Drive`); throw e; }
+    if (f.trashed) throw new Error(`L’allegato “${x.nome}” è nel cestino di Drive`);
+    const suo = pronti.includes(f.id) || (f.owners || []).some((o) => o.emailAddress === CONFIG.email.assistente) || (f.permissions || []).some((o) => o.emailAddress === CONFIG.email.assistente || o.type === 'anyone' || o.type === 'domain');
+    if (di !== 'titolare' && !suo) throw new Error(`L’allegato “${x.nome}” non è condiviso con ${CONFIG.nomi.assistente}`);
+    const google = /^application\/vnd\.google-apps\./.test(f.mimeType);
+    if (google && !/\.(document|spreadsheet|presentation|drawing)$/.test(f.mimeType)) throw new Error(`“${x.nome}” non si può allegare: è una cartella o un collegamento`);
+    if (peso + Number(f.size || 0) > 18e6) throw new Error('Gli allegati superano i 18 MB');
+    const r = UrlFetchApp.fetch(google ? `${DRIVE_}/${f.id}/export?mimeType=application%2Fpdf` : `${DRIVE_}/${f.id}?alt=media&supportsAllDrives=true`, { muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } });
+    if (r.getResponseCode() !== 200) throw new Error(`L’allegato “${x.nome}” non si scarica (${r.getResponseCode()})`);
+    const b = r.getBlob().getBytes(); peso += b.length;
+    if (peso > 18e6) throw new Error('Gli allegati superano i 18 MB');
+    return { nome: google ? `${f.name.replace(/\.pdf$/i, '')}.pdf` : f.name, mime: google ? 'application/pdf' : f.mimeType, dati: Utilities.base64Encode(b) };
   });
 }
-/* Lo script vede tutto l'archivio: qui si controlla che chi chiede abbia diritto a ciò che chiede. */
+/* La cartella degli allegati, con un livello di sottocartelle. */
+function elencaAllegati_(imp) {
+  const id = imp.allegatiId, prima = leggiDoc_('servizio', 'allegati');
+  if (!id || !/^[\w-]{10,}$/.test(id)) { if (prima && (prima.voci || []).length) salva_('servizio', 'allegati', { cartellaId: '', voci: [], errore: '', ...firmato_() }); return; }
+  const CARTELLA = 'application/vnd.google-apps.folder', voci = []; let errore = '';
+  const figli = (c) => chiama_(`${DRIVE_}?pageSize=200&orderBy=name_natural&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=${encodeURIComponent('files(id,name,mimeType,size)')}&q=${encodeURIComponent(`'${c}' in parents and trashed=false`)}`).files || [];
+  const metti = (f, cartella) => { if (f.mimeType !== CARTELLA && voci.length < 200) voci.push({ id: f.id, nome: f.name, mime: f.mimeType, peso: Number(f.size || 0), cartella }); };
+  try {
+    chiama_(`${DRIVE_}/${id}?supportsAllDrives=true&fields=id`);
+    const primi = figli(id); primi.forEach((f) => metti(f, ''));
+    primi.filter((f) => f.mimeType === CARTELLA).slice(0, 15).forEach((c) => figli(c.id).forEach((f) => metti(f, c.name)));
+  } catch (e) { if (e.stato !== 404 && e.stato !== 403) throw e; errore = 'La cartella non si trova, oppure questo account non può aprirla.'; }
+  if (!prima || prima.cartellaId !== id || prima.errore !== errore || JSON.stringify((prima.voci || []).map((x) => [x.id, x.nome, x.peso, x.cartella])) !== JSON.stringify(voci.map((x) => [x.id, x.nome, x.peso, x.cartella]))) salva_('servizio', 'allegati', { cartellaId: id, voci, errore, ...firmato_() });
+}
+
+/* ---------- lettura di una mail da tradurre: solo thread con l'etichetta Squilla, il testo originale non si conserva ---------- */
+function leggiMail_(p) {
+  if (!p || !p.postaThread || !/^[\w-]+$/.test(p.postaThread)) throw new Error('A questa pratica non è collegata nessuna mail: incolli il testo');
+  const G = 'https://gmail.googleapis.com/gmail/v1/users/me', e = (chiama_(`${G}/labels`).labels || []).find((x) => x.name.toLowerCase() === 'squilla'), f = chiama_(`${G}/threads/${p.postaThread}?format=full`);
+  if (!e || !(f.messages || []).some((m) => (m.labelIds || []).includes(e.id))) throw new Error('La mail non ha l’etichetta “Squilla”: la assegni in Gmail e riprovi');
+  const testo = (b, set) => { const t = Utilities.newBlob(Utilities.base64DecodeWebSafe(b)); let x = t.getDataAsString('UTF-8'); if (x.includes('\ufffd') && set) { try { x = t.getDataAsString(set); } catch (y) { /* resta com'è */ } } return x; };
+  const m = ultimaRicevuta(f, [CONFIG.email.titolare, CONFIG.email.assistente], testo);
+  if (!m || !m.testo) throw new Error('In questa mail non c’è testo da leggere');
+  return m;
+}
+
+/* ---------- copie di sicurezza ---------- */
+const DA_COPIARE_ = ['pratiche', 'decisioni', 'attivita', 'file', 'manuale', 'commenti', 'tappe', 'spese', 'riservate', 'verbali', 'registro'];
+function cartellaCopie_() {
+  const p = PropertiesService.getScriptProperties(), id = p.getProperty('cartellaCopie');
+  if (id) { try { if (!chiama_(`${DRIVE_}/${id}?fields=id,trashed`).trashed) return id; } catch (e) { if (e.stato !== 404) throw e; } }
+  const c = chiama_(`${DRIVE_}?fields=id`, 'post', { name: 'Squilla, copie di sicurezza', mimeType: 'application/vnd.google-apps.folder', description: 'Contiene tutti i dati di Squilla, comprese le note riservate. Non va condivisa.' });
+  p.setProperty('cartellaCopie', c.id); return c.id;
+}
+function copia_(perche) {
+  const dati = {}; let n = 0; DA_COPIARE_.forEach((r) => { dati[r] = cerca_(r); n += dati[r].length; });
+  dati.impostazioni = leggiDoc_('servizio', 'impostazioni') || {};
+  const quando = new Date().toISOString(), a = adesso_(), nome = `squilla-${a.oggi}-${a.ora.replace(':', '')}${perche ? '-' + perche : ''}.json`, conf = 'squillacopia' + Utilities.getUuid().replace(/-/g, '');
+  const f = leggiRisposta_(UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,size,webViewLink', {
+    method: 'post', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, contentType: `multipart/related; boundary=${conf}`,
+    payload: Utilities.newBlob(`--${conf}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: nome, mimeType: 'application/json', parents: [cartellaCopie_()] })}\r\n--${conf}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({ app: 'Squilla', versione: CONFIG.versione, esportatoIl: quando, dati })}\r\n--${conf}--`).getBytes(),
+  }));
+  const voci = [{ id: f.id, nome, quando, voci: n, url: f.webViewLink || '' }, ...((leggiDoc_('servizio', 'copie') || {}).voci || [])];
+  salva_('servizio', 'copie', { voci: voci.slice(0, 12), ...firmato_() });
+  voci.slice(12).forEach((x) => { try { chiama_(`${DRIVE_}/${x.id}`, 'patch', { trashed: true }); } catch (e) { if (e.stato !== 404) throw e; } });
+  return { detto: `Copia salvata in Drive: ${n} voci.` };
+}
+function ripristina_(r) {
+  if (r.di !== 'titolare') throw new Error('Il ripristino spetta a chi decide');
+  let testo;
+  if (r.copiaId) {
+    if (!((leggiDoc_('servizio', 'copie') || {}).voci || []).some((x) => x.id === r.copiaId)) throw new Error('Questa copia non è fra quelle di Squilla');
+    const x = UrlFetchApp.fetch(`${DRIVE_}/${encodeURIComponent(r.copiaId)}?alt=media`, { muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } });
+    if (x.getResponseCode() !== 200) throw new Error('La copia non si trova più in Drive');
+    testo = x.getContentText();
+  } else {
+    const l = cerca_('richieste', [['per', 'EQUAL', r.id]]).filter((x) => x.tipo === 'pezzo' && x.di === 'titolare').sort((a, b) => a.n - b.n);
+    if (!l.length || l.length !== r.pezzi) throw new Error('Il file non è arrivato intero: riprovi');
+    testo = l.map((x) => x.testo).join('');
+    l.forEach((x) => scrivi_([{ delete: `${BASE_}/richieste/${x.id}` }]));
+  }
+  let c; try { c = JSON.parse(testo); } catch (e) { throw new Error('Il file non è leggibile'); }
+  if (!c || c.app !== 'Squilla' || !c.dati) throw new Error('Non è una copia di Squilla');
+  const tutto = r.modo === 'tutto', w = [];
+  copia_('prima-del-ripristino');
+  DA_COPIARE_.forEach((nome) => {
+    const ora = new Map(cerca_(nome).map((x) => [x.id, x]));
+    (Array.isArray(c.dati[nome]) ? c.dati[nome] : []).forEach((x) => {
+      if (!x || !/^[\w-]{1,200}$/.test(x.id)) return;
+      const gia = ora.get(x.id);
+      /* Una mail già partita non torna mai fra le bozze; il registro si può solo allungare. */
+      if (gia && (!tutto || nome === 'registro' || (nome === 'decisioni' && gia.inviataIl))) return;
+      const dati = { ...x }; delete dati.id;
+      if (nome === 'registro') { if (Number.isNaN(Date.parse(dati.quando))) return; dati.quando = { istante: new Date(dati.quando).toISOString() }; }
+      if (gia) { const g = { ...gia }; delete g.id; if (JSON.stringify(a_(g)) === JSON.stringify(a_(dati))) return; }
+      w.push({ update: { name: `${BASE_}/${nome}/${x.id}`, fields: campi_(dati) } });
+    });
+  });
+  for (let i = 0; i < w.length; i += 200) scrivi_(w.slice(i, i + 200));
+  if (tutto && c.dati.impostazioni && Object.keys(c.dati.impostazioni).length) salva_('servizio', 'impostazioni', c.dati.impostazioni);
+  scrivi_([voce_('ha ripristinato i dati da una copia', `${w.length === 1 ? 'una voce' : w.length + ' voci'}`, '', 'titolare')]);
+  return w.length ? `Ripristino completato: ${w.length === 1 ? 'una voce' : w.length + ' voci'}.` : 'Non c’era niente da ripristinare.';
+}
 function materiale_(r) {
   const d = { nomi: CONFIG.nomi, oggi: adesso_().oggi, testo: r.testo || '' };
   if (!SCHEMI[r.tipo]) throw new Error('Richiesta sconosciuta');
@@ -251,6 +409,12 @@ function materiale_(r) {
     if (!v || (r.di !== 'titolare' && !v.condiviso)) throw new Error('Questo verbale non è condiviso');
     if (!v.testo) throw new Error('Il testo del verbale non è più disponibile');
     d.testo = v.testo;
+  }
+  if (r.tipo === 'traduci') {
+    d.lingua = r.lingua;
+    if (!d.testo.trim() && r.praticaId) { const m = leggiMail_(leggiDoc_('pratiche', r.praticaId)); d.testo = m.testo; d.mail = { da: m.da, quando: m.quando }; }
+    if (!d.testo.trim()) throw new Error('Non c’è testo da tradurre');
+    if (d.testo.length > LIMITE_TRADUZIONE) { d.testo = d.testo.slice(0, LIMITE_TRADUZIONE).replace(/\s+\S*$/, ''); d.tagliato = true; }
   }
   if (r.tipo === 'risposta') {
     const p = r.praticaId ? leggiDoc_('pratiche', r.praticaId) : null, m = cerca_('manuale').filter((x) => !x.archiviata), firma = m.find((x) => x.categoria === 'firma');
@@ -271,7 +435,7 @@ function chiediModello_(p, tipo, d) {
     method: 'post', muteHttpExceptions: true, contentType: 'application/json',
     headers: claude ? { 'x-api-key': m.chiave, 'anthropic-version': '2023-06-01' } : { 'x-goog-api-key': m.chiave },
     payload: JSON.stringify(claude
-      ? { model: m.modello, max_tokens: 8000, messages: [{ role: 'user', content: testo }], output_config: { format: { type: 'json_schema', schema: schemaJson(SCHEMI[tipo]) } } }
+      ? { model: m.modello, max_tokens: tipo === 'traduci' ? 16000 : 8000, messages: [{ role: 'user', content: testo }], output_config: { format: { type: 'json_schema', schema: schemaJson(SCHEMI[tipo]) } } }
       : { contents: [{ role: 'user', parts: [{ text: testo }] }], generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMI[tipo] } }),
   });
   const stato = r.getResponseCode(); let j = {}; try { j = JSON.parse(r.getContentText()); } catch (e) { /* risposta vuota */ }

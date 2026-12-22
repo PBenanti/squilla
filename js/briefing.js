@@ -17,7 +17,8 @@ export function componiBriefing({ oggi, ruolo, eventi, pratiche, decisioni, atti
 
   const sintesi = [];
   sintesi.push(eventi.length ? `${conta(eventi.length, 'un impegno', 'impegni')}${ore.length ? `, il primo alle ${ore[0].ora}` : ''}` : 'nessun impegno in agenda');
-  if (ruolo === 'titolare' && d.length) sintesi.push(conta(d.length, 'una decisione in attesa', 'decisioni in attesa'));
+  const sue = d.filter((x) => !x.autonoma); /* le mail che l'assistente invia da sola non aspettano una risposta */
+  if (ruolo === 'titolare' && sue.length) sintesi.push(conta(sue.length, 'una decisione in attesa', 'decisioni in attesa'));
 
   for (let i = 0; i < ore.length; i += 1) {
     for (let j = i + 1; j < ore.length; j += 1) {
@@ -33,7 +34,7 @@ export function componiBriefing({ oggi, ruolo, eventi, pratiche, decisioni, atti
   if (opzioni.length) di(`Ancora da confermare oggi: ${elenca(opzioni.map((e) => e.titolo.replace(/^Opzione: /, '')))}.`, '', true);
 
   if (ruolo === 'titolare') {
-    const urgenti = d.filter((x) => x.entro && x.entro <= oggi);
+    const urgenti = d.filter((x) => !x.autonoma && x.entro && x.entro <= oggi);
     if (urgenti.length) di(`Da decidere entro oggi: ${elenca(urgenti.map((x) => x.domanda.replace(/[?.]+$/, '')))}.`, '#/decisioni', true);
   }
   const mie = A.filter((a) => a.responsabile === ruolo).sort(ordineAttivita);
@@ -47,7 +48,7 @@ export function componiBriefing({ oggi, ruolo, eventi, pratiche, decisioni, atti
   righe.push(...viaggio.filter((r) => r.vai !== '#/viaggi'));
   P.filter((p) => p.inizio === piuGiorni(oggi, 1) && ['accettato', 'confermato'].includes(p.stato)).forEach((p) => {
     const n = aperte(p);
-    di(`Domani: ${p.titolo}${p.ora ? ` alle ${p.ora}` : ''}${p.luogo ? `, ${p.luogo}` : ''}.${n ? ` ${n === 1 ? 'Resta una cosa' : `Restano ${n} cose`} da fare.` : ''}`, `#/pratica/${p.id}`, n > 0);
+    di(`Domani: ${p.titolo}${p.ora ? ` alle ${p.ora}` : ''}${p.luogo ? `, ${p.luogo}` : ''}.${n ? ` ${n === 1 ? 'Resta una cosa' : `Restano ${n} cose`} da fare.` : ''}`, `#/dossier/${p.id}`, n > 0);
   });
   if (ruolo === 'assistente') {
     const vecchia = (p, g) => p.creatoIl && giorniFra(p.creatoIl.slice(0, 10), oggi) >= g;

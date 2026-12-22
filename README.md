@@ -10,15 +10,16 @@ La squilla è la campanella che chiama a raccolta.
 
 [Guida all’uso](https://pbenanti.github.io/squilla/guida.html) · [Prima configurazione](https://pbenanti.github.io/squilla/configurazione.html)
 
-App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si può provare con dati inventati, senza account. Versione 0.5.1.
+App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si può provare con dati inventati, senza account. Versione 0.6.0.
 
 ## Funzioni
 
 | Sezione | Che cosa fa |
 | --- | --- |
 | **Oggi** | Briefing del mattino, decisioni in sospeso, impegni, scadenze; un’attività si aggiunge scrivendola in una riga |
-| **Decisioni** | Domande con una proposta: sì, no, parliamone. Anche le mail da approvare prima dell’invio |
+| **Decisioni** | Domande con una proposta: sì, no, parliamone. Anche le mail, quando si chiede l’approvazione |
 | **Pratiche** | Una scheda per ogni invito, viaggio o progetto: dati, decisioni, cose da fare, file, scambi, storia |
+| **Dossier** | Una pagina da leggere o stampare alla vigilia: programma, contatti, tappe, file |
 | **Attività** | Responsabile, scadenza, ricorrenze, risposte attese |
 | **Viaggi** | Tappe, prenotazioni, spese, ricevute e rimborsi da chiedere o sollecitare |
 | **Verbali** | Appunti di Meet e azioni proposte, riservati finché non vengono condivisi |
@@ -26,13 +27,13 @@ App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si 
 | **Manuale** | Regole d’agenda, biografie, risposte modello, firma, liste tipo |
 | **Registro** | Chi ha fatto che cosa |
 
-La posta entra con un’etichetta di Gmail. Con una chiave di Claude o di Gemini, facoltativa, Squilla compila una pratica da un testo, ricava le tappe da una prenotazione, abbozza le mail e rilegge i verbali.
+La posta entra con un’etichetta di Gmail. Con una chiave di Claude o di Gemini, facoltativa, Squilla compila una pratica da un testo, ricava le tappe da una prenotazione, traduce le mail, abbozza le risposte e rilegge i verbali. L’assistente può inviare le mail, con allegati presi da Drive, dall’indirizzo di chi decide.
 
 ## Come funziona
 
 - **L’app** gira nel browser. Questo repository ne contiene il codice, pubblicato con GitHub Pages; non contiene dati, chiavi o configurazioni.
 - **I dati** stanno in Firestore, nel progetto Google Cloud di chi la usa, con una copia locale su ogni dispositivo collegato. Entrano solo due account Google, ciascuno con il proprio ruolo.
-- **Il campanaro** è uno script di Google Apps Script, nell’account di chi decide: manda gli avvisi ad app chiusa, controlla la posta, raccoglie i verbali e prepara il briefing.
+- **Il campanaro** è uno script di Google Apps Script, nell’account di chi decide: manda gli avvisi ad app chiusa, controlla la posta, raccoglie i verbali, prepara il briefing, spedisce le mail dell’assistente e quelle con allegati, salva ogni settimana una copia dei dati in Drive.
 
 ## Per chi legge il codice
 
@@ -51,6 +52,7 @@ Nessuna compilazione: il repository si pubblica così com’è.
 | `js/verbali.js` | Lettura degli appunti di Meet |
 | `js/gemini.js` | Domande a Claude o Gemini e controllo delle risposte |
 | `js/campanaro.js` | Prepara lo script con la configurazione |
+| `js/modelli.js` | Risposte modello di partenza |
 | `js/versione.js`, `versione.json` | Versione in uso e versione pubblicata: vanno cambiate insieme |
 | `js/esempi.js` | Dati inventati per la prova |
 | `servizio/` | Il campanaro e il suo manifest |
