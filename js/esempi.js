@@ -65,7 +65,7 @@ export function esempi() {
       v1: { titolo: 'Riunione di redazione', data: g(-1), url: 'https://example.org/verbale', praticaId: 'p4', stato: 'nuovo', condiviso: false, testo: 'Riepilogo\n\nLa redazione conferma l’uscita del volume in primavera. L’editore chiede il capitolo entro la fine del mese e propone una presentazione a marzo.\n\nPassaggi successivi\n\n- Mandare la bozza del capitolo\n- Verificare le date di marzo con la libreria', passi: [{ testo: 'Mandare la bozza del capitolo', responsabile: T, scadenza: g(9) }, { testo: 'Verificare le date di marzo con la libreria', responsabile: A, scadenza: '' }], ...base('servizio', 20) },
     },
     richieste: {},
-    servizio: { stato: { battito: new Date().toISOString(), versione: 'prova', errore: '', gemini: true }, impostazioni: { briefingOra: '07:00' } },
+    servizio: { stato: { battito: new Date().toISOString(), versione: 'prova', errore: '', gemini: true, motore: 'Claude' }, impostazioni: { briefingOra: '07:00' } },
     registro: {
       r1: { chi: A, quando: ora(5), azione: 'ha chiesto una decisione', oggetto: 'Accettiamo il Festival di Valchiara?', rif: 'p1' },
       r2: { chi: T, quando: ora(26), azione: 'ha risposto sì', oggetto: 'Quale foto mandiamo per la locandina del seminario?', rif: 'p3' },
@@ -73,7 +73,7 @@ export function esempi() {
   };
 }
 
-/* Nella prova Gemini non viene chiamato: queste risposte sono scritte a mano. */
+/* Nella prova nessun modello viene chiamato: queste risposte sono scritte a mano. */
 export function geminiFinto(r) {
   const oggi = iso(new Date());
   if (r.tipo === 'invito') return { titolo: 'Dialoghi sul futuro (esempio)', tipo: 'conferenza', committente: 'Associazione Lucerna (esempio)', contatto: 'Elena Sarti, dialoghi@example.org', luogo: 'Biblioteca civica', inizio: piuGiorni(oggi, 40), fine: '', ora: '17:30', oraFine: '19:00', compenso: 'Rimborso delle spese', note: 'Chiedono un intervento di trenta minuti e una risposta entro dieci giorni.' };

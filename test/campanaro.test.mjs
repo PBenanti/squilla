@@ -18,6 +18,7 @@ function mondo(oraIso) {
   const fetch = (u, o) => {
     const b = o.payload && JSON.parse(o.payload);
     if (u.includes('generativelanguage')) { assert.ok(!o.headers.Authorization); assert.equal(o.headers['x-goog-api-key'], 'K'); G.chieste.push(b.contents[0].parts[0].text); const x = G.gemini(b); return typeof x === 'number' ? risp(x, { error: { message: 'no' } }) : risp(200, { candidates: [{ content: { parts: [{ text: 'penso', thought: true }, { text: JSON.stringify(x) }] } }] }); }
+    if (u.includes('api.anthropic.com')) { assert.ok(!o.headers.Authorization); assert.equal(o.headers['x-api-key'], 'C'); assert.equal(o.headers['anthropic-version'], '2023-06-01'); G.chieste.push(b); const x = G.claude(b); return x.stato ? risp(x.stato, { error: { message: x.msg } }) : risp(200, { stop_reason: 'end_turn', content: [{ type: 'thinking', thinking: 'x' }, { type: 'text', text: JSON.stringify(x) }] }); }
     if (u.includes('/conferenceRecords?')) return risp(200, { conferenceRecords: G.riunioni });
     if (u.includes('/smartNotes')) return risp(200, { smartNotes: G.note[u.split('/v2/')[1].split('/smartNotes')[0]] });
     if (u.includes('/drive/v3/files/')) { const f = G.file[u.split('/files/')[1].split(/[/?]/)[0]]; return !f ? risp(404, { error: { message: 'File not found' } }) : u.includes('/export') ? { getResponseCode: () => 200, getContentText: () => f.md } : risp(200, { name: f.nome }); }
@@ -133,7 +134,15 @@ test('Gemini: l’assistente non raggiunge un verbale non condiviso', () => {
 });
 test('Gemini: senza chiave, con errori, e materiale della risposta senza note riservate', () => {
   const m = pulito(); m.c.avvia(); const q = (id, o) => m.metti('richieste/' + id, { di: 'titolare', tipo: 'risposta', praticaId: 'p', istruzione: 'accettare', stato: 'attesa', creatoIl: '2026-12-23T09:00:30Z', ...o });
-  q('a'); m.passa('2026-12-23T09:01:00Z'); assert.match(m.doc('richieste/a').errore, /non è attivo/);
-  m.prop.GEMINI_KEY = 'K'; m.metti('pratiche/p', { titolo: 'Festival', stato: 'accettato' }); m.metti('riservate/p', { testo: 'SEGRETO' }); m.metti('manuale/f', { categoria: 'firma', testo: 'P. B.' }); m.G.gemini = () => 429; q('b'); m.passa('2026-12-23T09:02:00Z'); assert.match(m.doc('richieste/b').errore, /limite/);
+  q('a'); m.passa('2026-12-23T09:01:00Z'); assert.match(m.doc('richieste/a').errore, /Non è attivo/);
+  m.prop.GEMINI_KEY = 'K'; m.metti('pratiche/p', { titolo: 'Festival', stato: 'accettato' }); m.metti('riservate/p', { testo: 'SEGRETO' }); m.metti('manuale/f', { categoria: 'firma', testo: 'P. B.' }); m.G.gemini = () => 429; q('b'); m.passa('2026-12-23T09:02:00Z'); assert.match(m.doc('richieste/b').errore, /occupato/);
   m.G.gemini = () => ({ testo: 'Gentile…' }); q('c'); m.passa('2026-12-23T09:03:00Z'); assert.equal(m.doc('richieste/c').esito.testo, 'Gentile…'); assert.match(m.G.chieste[1], /titolo: Festival[\s\S]*P\. B\./); assert.ok(!m.G.chieste.join().includes('SEGRETO'));
+});
+test('Claude: ha la precedenza, schema nella sua forma, errori leggibili', () => {
+  const m = pulito(); m.prop.GEMINI_KEY = 'K'; m.prop.CLAUDE_KEY = ' C '; m.c.avvia(); assert.equal(m.doc('servizio/stato').motore, 'Claude');
+  const q = (id) => m.metti('richieste/' + id, { di: 'titolare', tipo: 'verbale', verbaleId: 'v', stato: 'attesa', creatoIl: '2026-12-23T09:00:30Z' }); m.metti('verbali/v', { testo: 'Appunti', condiviso: false });
+  m.G.claude = () => ({ passi: [{ testo: 'Scrivere', responsabile: 'titolare', scadenza: '' }] }); q('a'); m.passa('2026-12-23T09:01:00Z'); assert.equal(m.doc('richieste/a').esito.passi[0].testo, 'Scrivere');
+  const s = m.G.chieste[0].output_config.format.schema; assert.equal(s.type, 'object'); assert.equal(s.additionalProperties, false); assert.equal(s.properties.passi.items.additionalProperties, false); assert.equal(s.properties.passi.type, 'array'); assert.equal(m.G.chieste[0].model, 'claude-sonnet-5-6');
+  m.G.claude = () => ({ stato: 400, msg: 'Your credit balance is too low' }); q('b'); m.passa('2026-12-23T09:02:00Z'); assert.match(m.doc('richieste/b').errore, /credito di Claude/);
+  m.G.claude = () => ({ stato: 401, msg: 'invalid x-api-key' }); q('c'); m.passa('2026-12-23T09:03:00Z'); assert.match(m.doc('richieste/c').errore, /chiave di Claude non è valida/);
 });
