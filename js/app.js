@@ -408,7 +408,7 @@ const PAGINE = [...LAVORO, ...STRUMENTI, ['impostazioni', 'Impostazioni', 'setti
 const MADRE = { pratica: 'pratiche', dossier: 'pratiche', verbale: 'verbali' };
 const MELA = /Mac|iPad|iPhone/.test(navigator.platform || navigator.userAgent), tasto = (k) => (MELA ? `⌘${k}` : `Ctrl ${k}`);
 const menuRidotto = () => mem.leggi('menu') === 'ridotto' || (!mem.leggi('menu') && matchMedia('(max-width: 1100px)').matches);
-const guidaUrl = () => `guida.html#${S.ruolo}`;
+const guidaUrl = () => `${self.SQUILLA_PROVA ? 'https://pbenanti.github.io/squilla/' : ''}guida.html#${S.ruolo}`;
 function naviga() {
   if (!S.ruolo) return;
   const [p, id, scheda] = location.hash.replace(/^#\//, '').split('/');
