@@ -9,6 +9,8 @@ import * as V from './viaggi.js';
 import { bilancio, anniCon, SENZA_GIORNATE } from './bilancio.js';
 import { VERSIONE, piuNuova, pubblicata } from './versione.js';
 import { manualeIniziale, geminiFinto } from './esempi.js';
+import { MODELLI } from './modelli.js';
+import { LINGUE } from './gemini.js';
 import { SIMBOLI } from './simboli.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -90,9 +92,10 @@ function novita(raccolta, prima, dopo) {
   const p = new Map(prima.map((x) => [x.id, x])), io = S.ruolo, chi = nome(altro()), n = [];
   for (const x of dopo) {
     const v = p.get(x.id);
+    if (raccolta === 'richieste' && S.traduzione?.id === x.id && v?.stato === 'attesa' && x.stato !== 'attesa') { traduzionePronta(x); continue; }
     if (x.aggiornatoDa === io || x.archiviata) continue;
     if (raccolta === 'decisioni') {
-      if (io === 'titolare' && x.stato === 'attesa' && v?.stato !== 'attesa') n.push([x.bozza ? `Da approvare: ${x.domanda}` : `Da decidere: ${x.domanda}`, '#/decisioni']);
+      if (io === 'titolare' && x.stato === 'attesa' && !x.autonoma && (v?.stato !== 'attesa' || v.autonoma)) n.push([x.bozza ? `Da approvare: ${x.domanda}` : `Da decidere: ${x.domanda}`, '#/decisioni']);
       if (io === 'assistente' && v && v.stato === 'attesa' && x.stato !== 'attesa') n.push([`${x.inviataIl ? 'Inviata' : ESITI[x.stato]}: ${x.domanda}`, '#/decisioni']);
     }
     if (raccolta === 'attivita' && x.responsabile === io && x.stato !== 'fatta' && v?.responsabile !== io) n.push([`${chi} le ha affidato: ${x.titolo}`, '#/attivita']);
@@ -101,13 +104,15 @@ function novita(raccolta, prima, dopo) {
       else if (x.postaNuova && x.postaNuova !== v.postaNuova) n.push([`Nuova mail: ${x.titolo}`, `#/pratica/${x.id}`]);
     }
     if (raccolta === 'verbali' && !v && x.stato === 'nuovo') n.push([io === 'titolare' ? `Verbale pronto: ${x.titolo}` : `${chi} ha condiviso un verbale: ${x.titolo}`, `#/verbale/${x.id}`]);
+    if (raccolta === 'richieste' && v?.stato === 'attesa' && x.stato !== 'attesa' && DI_SERVIZIO[x.tipo]) { if (x.stato !== 'inviando') servizioFinito(x); continue; }
     if (raccolta === 'richieste' && v?.stato === 'attesa' && x.stato !== 'attesa') n.push([x.stato === 'fatta' ? `${motore()} ha finito: il risultato è da controllare` : `${motore()} non è riuscito: ${x.errore}`, x.tipo === 'verbale' ? `#/verbale/${x.verbaleId}` : '#/oggi']);
+    if (raccolta === 'richieste' && v?.stato === 'inviando' && x.stato === 'errore') servizioFinito(x);
     if (raccolta === 'commenti' && !v) n.push([`${chi} ha scritto: ${x.testo.slice(0, 80)}`, `#/pratica/${x.praticaId}`]);
   }
   if (n.length > 2) squillo(plurale(n.length, 'novità', 'novità') + ` da ${chi}`, '#/oggi'); else n.forEach((a) => squillo(...a));
 }
 const ESITI = { attesa: 'In attesa', si: 'Sì', no: 'No', parliamone: 'Parliamone' };
-const daVedere = () => (S.ruolo === 'titolare' ? vivi('decisioni').filter((d) => d.stato === 'attesa') : vivi('decisioni').filter((d) => d.stato !== 'attesa' && !d.vista && d.creatoDa !== undefined));
+const daVedere = () => (S.ruolo === 'titolare' ? vivi('decisioni').filter((d) => d.stato === 'attesa' && !d.autonoma) : vivi('decisioni').filter((d) => d.stato !== 'attesa' && !d.vista && d.creatoDa !== undefined));
 const mieUrgenti = () => vivi('attivita').filter((a) => a.responsabile === S.ruolo && a.stato === 'aperta' && a.scadenza && a.scadenza <= oggi());
 function segnaContatore() {
   const n = S.ruolo ? daVedere().length : 0;
@@ -289,13 +294,22 @@ async function approva(d, versione) {
   if (versione && versione !== d.aggiornatoIl) { avviso('La bozza è appena cambiata: la rilegga prima di approvare.'); return disegna(); }
   const resti = M.segnapostoRimasti(d.bozza.testo);
   if (resti.length) return avviso(`Nel testo è rimasto ${resti.join(' ')}: va completato prima dell’invio.`, { errore: true });
-  if (S.modo === 'condiviso') {
+  /* Senza un accesso a Google aperto, con gli allegati o dall'account dell'assistente, la mail la spedisce lo script. */
+  const daScript = S.modo === 'condiviso' && (S.ruolo === 'assistente' || !!d.bozza.allegati?.length || (scriptDa('0.6.0') && !google.pronto));
+  if (daScript && !scriptDa('0.6.0')) return avviso(`Per ${S.ruolo === 'assistente' ? 'questo invio' : 'gli allegati'} serve il campanaro nella versione 0.6.0, acceso.`, { errore: true });
+  if (S.modo === 'condiviso' && !daScript) {
     if (!postaAttiva()) mem.scrivi('posta', true), google.imposta(null);
     if (!google.pronto) { await collegaGoogle(); if (!google.pronto) return; }
   }
   const p = d.praticaId && trova('pratiche', d.praticaId), b = { ...d.bozza };
   const ferma = () => { clearTimeout(S.inPartenza.get(d.id)); S.inPartenza.delete(d.id); disegna(); };
   S.inPartenza.set(d.id, setTimeout(async () => {
+    if (daScript) {
+      S.inPartenza.delete(d.id);
+      const x = trova('decisioni', d.id); if (!x || x.stato !== 'attesa' || x.archiviata) return disegna();
+      const falliti = (S.dati.richieste || []).filter((r) => r.tipo === 'invio' && r.decisioneId === d.id && r.stato === 'errore').map((r) => ({ in: 'richieste', id: r.id, via: true }));
+      return scrivi([...falliti, { in: 'richieste', id: nuovoId(), dati: { tipo: 'invio', decisioneId: d.id, versione: x.aggiornatoIl, praticaId: d.praticaId || '', di: S.ruolo, stato: 'attesa' } }]);
+    }
     let r = { threadId: p?.postaThread || '' };
     try {
       if (S.modo === 'condiviso') r = await google.invia(M.grezzo(M.componi({ ...b, msgId: p?.postaMsgId, rif: p?.postaRif })), M.senzaRe(b.oggetto) === M.senzaRe(p?.postaOggetto) ? p?.postaThread : '');
@@ -303,7 +317,7 @@ async function approva(d, versione) {
       console.error(e); S.inPartenza.delete(d.id); disegna();
       return avviso(e instanceof DaRicollegare ? 'La mail non è partita: ricolleghi Google e approvi di nuovo.' : e.stato === 403 ? 'La mail non è partita: Google non ha concesso il permesso di inviare.' : `La mail non è partita: ${e.message}`, { errore: true });
     }
-    const ora = new Date().toISOString(), ops = [{ in: 'decisioni', id: d.id, dati: { stato: 'si', bozza: b, inviataIl: ora, decisaIl: ora, vista: false } }];
+    const ora = new Date().toISOString(), ops = [{ in: 'decisioni', id: d.id, dati: { stato: 'si', bozza: b, inviataIl: ora, decisaIl: ora, inviataDa: S.ruolo, vista: S.ruolo === 'assistente' } }];
     if (d.attesaEntro) ops.push({ in: 'attivita', id: nuovoId(), dati: { titolo: `Risposta attesa: ${p?.titolo || b.oggetto}`, responsabile: 'assistente', stato: 'attesa', attesaDi: b.a, scadenza: d.attesaEntro, praticaId: d.praticaId || '', daPosta: true } });
     if (p && !p.postaThread && r.threadId) ops.push({ in: 'pratiche', id: p.id, dati: { postaThread: r.threadId, postaOggetto: b.oggetto, postaA: b.a } });
     S.inPartenza.delete(d.id);
@@ -389,7 +403,7 @@ function naviga() {
   if (!S.ruolo) return;
   const [p, id] = location.hash.replace(/^#\//, '').split('/');
   if (p === 'nuova') { history.replaceState(null, '', '#/oggi'); S.pagina = 'oggi'; disegna(); return finestraNuova(); }
-  const nuova = p === 'pratica' || p === 'verbale' || PAGINE.some((x) => x[0] === p) ? p : 'oggi';
+  const nuova = ['pratica', 'verbale', 'dossier'].includes(p) || PAGINE.some((x) => x[0] === p) ? p : 'oggi';
   const cambia = nuova !== S.pagina || id !== S.id;
   S.pagina = nuova; S.id = id || '';
   disegna(); if (cambia) scrollTo(0, 0);
@@ -404,8 +418,8 @@ function quadro() {
   RADICE.querySelectorAll('main [id]').forEach((c) => { if (c.dataset.tieni === undefined) return; if (c.type === 'checkbox') { if (c.checked !== c.defaultChecked) campi.set(c.id, c.checked); } else if (c.tagName === 'SELECT' ? ![...c.options].find((o) => o.defaultSelected)?.selected : c.value !== c.defaultValue) campi.set(c.id, c.value); });
   if (attivo && RADICE.contains(document.activeElement)) { try { sel = [document.activeElement.selectionStart, document.activeElement.selectionEnd]; } catch { /* campo senza selezione */ } }
   const n = daVedere().length, u = mieUrgenti().length;
-  const voci = (l) => l.map(([k, t, i]) => h`<a href="#/${k}" ${new Html((S.pagina === k || (S.pagina === 'pratica' && k === 'pratiche') || (S.pagina === 'verbale' && k === 'verbali')) ? 'aria-current="page"' : '')}>${icona(i)}<span>${t}</span>${k === 'decisioni' && n ? h`<b class="conta">${n}</b>` : k === 'attivita' && u ? h`<b class="conta quieta">${u}</b>` : ''}</a>`);
-  const corpo = { oggi: vOggi, decisioni: vDecisioni, pratiche: vPratiche, pratica: vPratica, attivita: vAttivita, viaggi: vViaggi, bilancio: vBilancio, verbali: vVerbali, verbale: vVerbale, manuale: vManuale, registro: vRegistro, impostazioni: vImpostazioni }[S.pagina]();
+  const voci = (l) => l.map(([k, t, i]) => h`<a href="#/${k}" ${new Html((S.pagina === k || (['pratica', 'dossier'].includes(S.pagina) && k === 'pratiche') || (S.pagina === 'verbale' && k === 'verbali')) ? 'aria-current="page"' : '')}>${icona(i)}<span>${t}</span>${k === 'decisioni' && n ? h`<b class="conta">${n}</b>` : k === 'attivita' && u ? h`<b class="conta quieta">${u}</b>` : ''}</a>`);
+  const corpo = { oggi: vOggi, decisioni: vDecisioni, pratiche: vPratiche, pratica: vPratica, attivita: vAttivita, viaggi: vViaggi, bilancio: vBilancio, verbali: vVerbali, verbale: vVerbale, dossier: vDossier, manuale: vManuale, registro: vRegistro, impostazioni: vImpostazioni }[S.pagina]();
   RADICE.innerHTML = h`<div class="telaio">
     <nav class="lato" aria-label="Sezioni"><a class="marchio" href="#/oggi"><img src="${self.SQUILLA_ICONE?.[n ? 'accesa' : 'spenta'] || (n ? 'icons/icona-notifica.svg' : 'icons/icona.svg')}" alt=""><span>Squilla</span></a>${voci(PAGINE)}
       <div class="chi">${icona('user')}<span>${nome(S.ruolo)}${self.SQUILLA_PROVA ? '' : h`<small>${aggiorna.nuova ? h`<button class="testo" data-az="ricarica">Aggiorna alla ${aggiorna.nuova}</button>` : `Versione ${VERSIONE}${aggiorna.esito === 'ok' ? ', aggiornata' : ''}`}</small>`}</span></div></nav>
@@ -476,7 +490,7 @@ function vOggi() {
   const ricevute = S.ruolo === 'assistente' ? vivi('pratiche').filter((p) => p.stato === 'ricevuto') : [];
   const ora = new Date().getHours();
   return h`${testa(D.dataLunga(g)[0].toUpperCase() + D.dataLunga(g).slice(1), `${ora < 13 ? 'Buongiorno' : ora < 18 ? 'Buon pomeriggio' : 'Buonasera'}, ${nome(S.ruolo)}.`)}
-  ${vBriefing(g)}${vRichieste()}${strisciaRimborsi(g)}
+  ${vBriefing(g)}${strisciaVigilia(g)}${vRichieste()}${strisciaRimborsi(g)}
   <form class="veloce" data-invio="veloce"><label class="muto" for="veloce">Nuova attività in una riga</label>${icona('plus')}
     <input id="veloce" name="riga" data-tieni autocomplete="off" placeholder="Chiamare la redazione domani alle 15 ${S.ruolo === 'titolare' ? '@assistente' : '@prof'}"><button class="b primo">Aggiungi</button></form>
   ${S.modo === 'condiviso' && S.ruolo === 'titolare' && google.pronto && (!postaAttiva() || S.errorePosta) && mem.leggi('posta') !== false ? h`<div class="striscia"><span>${S.errorePosta || 'Squilla può aprire una pratica dalle mail con l’etichetta “Squilla”.'}</span><span class="riga"><button class="b" data-az="collega-posta">${S.errorePosta ? 'Riprova' : 'Collega la posta'}</button>${S.errorePosta ? '' : h`<button class="testo" data-az="posta-no">Non ora</button>`}</span></div>` : ''}
@@ -505,20 +519,21 @@ function cartaDecisione(d) {
     <header><h3>${d.domanda}</h3>${d.stato === 'attesa' ? (d.entro ? h`<span class="etichetta ${tardi ? 'viva' : ''}">entro ${D.dataBreve(d.entro, g)}</span>` : '') : h`<span class="esito ${d.stato}">${d.inviataIl ? 'Inviata' : ESITI[d.stato]}</span>`}</header>
     ${d.proposta ? h`<p>${righe(d.proposta)}</p>` : ''}
     ${p ? h`<p class="contesto"><a href="#/pratica/${p.id}">${p.titolo}</a>${p.inizio ? h`, ${D.dataBreve(p.inizio, g)}${p.ora ? ` alle ${p.ora}` : ''}` : ''}${p.luogo ? `, ${p.luogo}` : ''}${p.compenso ? h`<br>${p.compenso}` : ''}${stesso.length ? h`<br>Stesso giorno: ${stesso.map((e) => (e.ora ? e.ora + ' ' : '') + e.titolo).join('; ')}` : ''}</p>` : ''}
-    ${d.bozza ? h`<div class="lettera"><p><small>A</small> ${d.bozza.a}${d.bozza.cc ? h`<br><small>Cc</small> ${d.bozza.cc}` : ''}<br><small>Oggetto</small> ${d.bozza.oggetto}</p><p>${righe(d.bozza.testo)}</p></div>${d.inviataIl ? h`<p class="nota">Inviata ${momento(d.inviataIl)}.</p>` : d.attesaEntro ? h`<p class="nota">Dopo l’invio, risposta attesa entro ${D.dataBreve(d.attesaEntro, g)}.</p>` : ''}` : ''}
+    ${d.bozza ? h`<div class="lettera"><p><small>A</small> ${d.bozza.a}${d.bozza.cc ? h`<br><small>Cc</small> ${d.bozza.cc}` : ''}<br><small>Oggetto</small> ${d.bozza.oggetto}</p><p>${righe(d.bozza.testo)}</p>${d.bozza.allegati?.length ? h`<p class="contesto">${icona('paperclip')} ${d.bozza.allegati.map((x) => x.nome).join(', ')}</p>` : ''}</div>${d.inviataIl ? h`<p class="nota">Inviata ${momento(d.inviataIl)}${d.inviataDa ? ` da ${nome(d.inviataDa)}` : ''}.</p>` : d.attesaEntro ? h`<p class="nota">Dopo l’invio, risposta attesa entro ${D.dataBreve(d.attesaEntro, g)}.</p>` : ''}` : ''}
     ${d.risposta ? h`<blockquote>${righe(d.risposta)}</blockquote>` : ''}
-    ${d.stato === 'attesa' && S.ruolo === 'titolare' && S.inPartenza.has(d.id) ? h`<p class="nota">In partenza…</p>` : d.stato === 'attesa' && S.ruolo === 'titolare' ? h`<label class="muto" for="n-${d.id}">Nota facoltativa</label><input id="n-${d.id}" data-tieni autocomplete="off" placeholder="Nota, se serve">
+    ${d.stato === 'attesa' && inUscita(d) ? h`<p class="nota">In partenza…</p>` : d.stato === 'attesa' && S.ruolo === 'titolare' ? h`<label class="muto" for="n-${d.id}">Nota facoltativa</label><input id="n-${d.id}" data-tieni autocomplete="off" placeholder="Nota, se serve">
       <div class="risposte ${d.bozza ? 'quattro' : ''}">${d.bozza ? h`<button class="b si" data-az="approva" data-id="${d.id}" data-v="${d.aggiornatoIl}">Approva e invia</button><button class="b" data-az="riproponi" data-id="${d.id}">Correggi</button>` : h`<button class="b si" data-az="rispondi" data-id="${d.id}" data-v="si">Sì</button>`}<button class="b no" data-az="rispondi" data-id="${d.id}" data-v="no">No</button><button class="b" data-az="rispondi" data-id="${d.id}" data-v="parliamone">Parliamone</button></div>
       ${d.accetta && p && ['ricevuto', 'valutazione'].includes(p.stato) ? h`<p class="nota">Un sì accetta l’impegno, un no lo declina.</p>` : ''}` : ''}
     ${S.ruolo === 'assistente' && d.stato !== 'attesa' && !d.vista ? h`<div class="riga">${d.stato === 'parliamone' ? h`<button class="b" data-az="riproponi" data-id="${d.id}">Riproponi</button>` : ''}<button class="b" data-az="vista" data-id="${d.id}">Ho visto</button></div>` : ''}
-    ${S.ruolo === 'assistente' && d.stato === 'attesa' ? h`<div class="riga"><button class="testo" data-az="riproponi" data-id="${d.id}">Modifica la proposta</button><button class="testo" data-az="archivia" data-r="decisioni" data-id="${d.id}">Ritira</button></div>` : ''}
+    ${S.ruolo === 'assistente' && d.stato === 'attesa' && !inUscita(d) ? h`<div class="riga">${d.bozza && inviaDaSola() ? h`<button class="b primo" data-az="approva" data-id="${d.id}" data-v="${d.aggiornatoIl}">${icona('send')}Invia</button>` : ''}<button class="${d.bozza ? 'b' : 'testo'}" data-az="riproponi" data-id="${d.id}">${d.bozza ? 'Correggi' : 'Modifica la proposta'}</button><button class="testo" data-az="archivia" data-r="decisioni" data-id="${d.id}">Ritira</button></div>` : ''}
   </article>`;
 }
 function vDecisioni() {
-  const t = vivi('decisioni'), a = t.filter((d) => d.stato === 'attesa').sort((x, y) => (x.entro || '9999').localeCompare(y.entro || '9999'));
+  const t = vivi('decisioni'), sue = t.filter((d) => d.stato === 'attesa' && d.autonoma), a = t.filter((d) => d.stato === 'attesa' && !d.autonoma).sort((x, y) => (x.entro || '9999').localeCompare(y.entro || '9999'));
   const r = t.filter((d) => d.stato !== 'attesa').sort((x, y) => (y.decisaIl || '').localeCompare(x.decisaIl || ''));
   return h`${testa('Decisioni', a.length ? plurale(a.length, 'questione aperta', 'questioni aperte') : '', h`<button class="b primo" data-az="nuova-decisione">${icona('plus')}Nuova questione</button>`)}
   <div class="stretta">${a.length ? a.map(cartaDecisione) : vuoto('Nessuna questione in attesa.')}
+  ${sue.length ? h`<h2>${S.ruolo === 'assistente' ? 'Mail da inviare' : `Mail che invia ${nome('assistente')}`}</h2>${sue.map(cartaDecisione)}` : ''}
   ${r.length ? h`<h2>Già decise</h2>${r.slice(0, 40).map(cartaDecisione)}` : ''}</div>`;
 }
 function opsAccetta(p) {
@@ -574,7 +589,8 @@ function vPratica() {
   const quando = p.inizio ? `${D.dataLunga(p.inizio)}${p.fine && p.fine !== p.inizio ? ' – ' + D.dataLunga(p.fine) : ''}${p.ora ? `, ore ${p.ora}${p.oraFine ? '–' + p.oraFine : ''}` : ''}` : '';
   const dato = (i, t, v) => (v ? h`<div><dt>${icona(i)}${t}</dt><dd>${v}</dd></div>` : '');
   return h`<p class="ritorno"><a href="#/pratiche">${icona('arrow-left')}Pratiche</a></p>
-  ${testa(p.titolo, D.TIPI[p.tipo], h`<label class="muto" for="stato">Stato</label><select id="stato" data-cambia="stato" data-id="${p.id}">${D.statiPossibili(S.ruolo, p.stato).map((s) => h`<option value="${s}" ${new Html(s === p.stato ? 'selected' : '')}>${D.STATI[s]}</option>`)}</select><button class="b" data-az="modifica-pratica" data-id="${p.id}">${icona('pencil')}Modifica</button>`)}
+  ${testa(p.titolo, D.TIPI[p.tipo], h`<label class="muto" for="stato">Stato</label><select id="stato" data-cambia="stato" data-id="${p.id}">${D.statiPossibili(S.ruolo, p.stato).map((s) => h`<option value="${s}" ${new Html(s === p.stato ? 'selected' : '')}>${D.STATI[s]}</option>`)}</select><a class="b" href="#/dossier/${p.id}">${icona('file-text')}Dossier</a><button class="b" data-az="modifica-pratica" data-id="${p.id}">${icona('pencil')}Modifica</button>`)}
+  ${vRichieste(p.id)}
   ${p.archiviata ? h`<div class="striscia"><span>Pratica archiviata.</span><button class="b" data-az="ripristina" data-id="${p.id}">Ripristina</button></div>` : ''}
   ${p.postaNuova ? h`<div class="striscia"><span>Nuova mail da ${p.postaNuovaDa || p.postaA}, ${momento(p.postaNuova)}.</span><button class="b" data-az="mail-letta" data-id="${p.id}">Segna come vista</button></div>` : ''}
   ${p.eventoId && p.eventoOpzione && !pre ? h`<div class="striscia"><span>${p.stato === 'rifiutato' ? 'L’opzione è ancora in agenda.' : 'In agenda è ancora un’opzione.'}</span><button class="b" data-az="${p.stato === 'rifiutato' ? 'togli-evento' : 'conferma-evento'}" data-id="${p.id}">${p.stato === 'rifiutato' ? 'Togli dall’agenda' : 'Conferma in agenda'}</button></div>` : ''}
@@ -584,7 +600,7 @@ function vPratica() {
         ${stesso.length ? h`<p class="contesto">Stesso giorno: ${stesso.map((e) => (e.ora ? e.ora + ' ' : '') + e.titolo).join('; ')}</p>` : ''}
         ${p.note ? h`<p>${righe(p.note)}</p>` : ''}
         <div class="riga">${posta ? h`<a class="b" href="${posta}" target="_blank" rel="noopener">${icona('mail')}Apri la mail</a>` : p.postaThread && S.ruolo === 'assistente' && S.modo === 'condiviso' ? h`<a class="b" href="#/impostazioni">${icona('mail')}Indichi la casella delegata</a>` : ''}
-        <button class="b" data-az="nuova-risposta" data-id="${p.id}">${icona('pencil')}${p.postaThread ? 'Prepara una risposta' : 'Prepara una mail'}</button>${geminiAttivo() ? h`<button class="b" data-az="gemini-risposta" data-id="${p.id}">${icona('pencil')}Bozza con ${motore()}</button>` : ''}
+        <button class="b" data-az="nuova-risposta" data-id="${p.id}">${icona('pencil')}${p.postaThread ? 'Prepara una risposta' : 'Prepara una mail'}</button>${geminiAttivo() ? h`<button class="b" data-az="gemini-risposta" data-id="${p.id}">${icona('pencil')}Bozza con ${motore()}</button>` : ''}${p.postaThread && traduce() ? h`<button class="b" data-az="traduci-mail" data-id="${p.id}">${icona('languages')}Traduci la mail</button>` : ''}
         ${p.inizio ? (p.eventoId ? h`<button class="b" data-az="aggiorna-evento" data-id="${p.id}">${icona('calendar-days')}Aggiorna in agenda</button>` : p.stato !== 'rifiutato' ? h`<button class="b" data-az="crea-evento" data-id="${p.id}">${icona('calendar-days')}${pre ? 'Segna un’opzione in agenda' : 'Metti in agenda'}</button>` : '') : ''}
         ${url(p.eventoUrl) ? h`<a class="b" href="${url(p.eventoUrl)}" target="_blank" rel="noopener">${icona('external-link')}Apri l’evento</a>` : ''}</div></section>
       <section><h2>Decisioni</h2>${dec.map(cartaDecisione)}<button class="b" data-az="nuova-decisione" data-id="${p.id}">${icona('bell')}${S.ruolo === 'assistente' ? 'Chiedi una decisione' : 'Aggiungi una questione'}</button></section>
@@ -660,16 +676,30 @@ function chiudiVerbale(id, scelti, praticaId) {
 }
 
 /* ---------- Gemini: la richiesta passa dal campanaro, il risultato torna qui da confermare ---------- */
+const DI_SERVIZIO = { invio: 'la mail', copia: 'la copia di sicurezza', ripristino: 'il ripristino', allegati: 'l’elenco degli allegati', pezzo: '' };
+/* Lo script in funzione è almeno di questa versione? */
+const scriptDa = (v) => S.modo === 'prova' || (campanaroVivo() && !piuNuova(v, stato()?.versione || ''));
+const impostazioni = () => trova('servizio', 'impostazioni') || {};
+const inviaDaSola = () => S.ruolo === 'titolare' || (scriptDa('0.6.0') && impostazioni().invioDiretto !== false);
+const inUscita = (d) => S.inPartenza.has(d.id) || (S.dati.richieste || []).some((r) => r.tipo === 'invio' && r.decisioneId === d.id && ['attesa', 'inviando'].includes(r.stato));
+function servizioFinito(r) {
+  if (r.stato === 'errore') return squillo(r.tipo === 'invio' ? `La mail non è partita. ${r.errore}` : r.errore, r.tipo === 'invio' ? '#/decisioni' : '#/oggi');
+  avviso(r.esito?.testo || 'Fatto.'); scarta(r.id);
+}
+function chiediServizio(dati, detto, id = nuovoId()) { scrivi([{ in: 'richieste', id, dati: { ...dati, di: S.ruolo, stato: 'attesa' } }]); avviso(detto); }
 function chiedi(dati) {
   const id = nuovoId();
   scrivi([{ in: 'richieste', id, dati: { ...dati, di: S.ruolo, stato: 'attesa' } }]);
   avviso(`Richiesta inviata a ${motore()}. Di solito basta un minuto: può continuare a lavorare.`);
   if (S.modo === 'prova') setTimeout(() => { if (trova('richieste', id)) archivio.scrivi([{ in: 'richieste', id, dati: { stato: 'fatta', testo: '', esito: geminiFinto(dati) } }]); }, 1800);
+  return id;
 }
 const scarta = (id) => scrivi([{ in: 'richieste', id, via: true }]);
-function vRichieste() {
-  const l = (S.dati.richieste || []).filter((r) => r.tipo !== 'verbale').sort((a, b) => b.creatoIl.localeCompare(a.creatoIl)), che = { invito: 'la pratica dal testo', risposta: 'la bozza di mail', viaggio: 'le tappe del viaggio' };
-  return l.map((r) => h`<div class="striscia"><span>${r.stato === 'attesa' ? (Date.now() - new Date(r.creatoIl) > 6e5 ? `${motore()} non risponde da dieci minuti. Controlli il campanaro in Impostazioni.` : `${motore()} sta preparando ${che[r.tipo]}…`) : r.stato === 'errore' ? `${motore()} non è riuscito: ${r.errore}` : `${motore()} ha preparato ${che[r.tipo]}, da controllare.`}</span><span class="riga">${r.stato === 'fatta' ? h`<button class="b" data-az="apri-esito" data-id="${r.id}">Apri</button>` : ''}<button class="testo" data-az="scarta-esito" data-id="${r.id}">${r.stato === 'errore' ? 'Chiudi' : 'Scarta'}</button></span></div>`);
+function vRichieste(praticaId) {
+  const errori = (S.dati.richieste || []).filter((r) => r.tipo !== 'pezzo' && DI_SERVIZIO[r.tipo] && r.stato !== 'inviando' && (r.tipo !== 'invio' || r.stato === 'errore' || Date.now() - new Date(r.creatoIl) > 3e5) && (!praticaId || r.praticaId === praticaId));
+  const servizio = errori.map((r) => h`<div class="striscia"><span>${r.stato === 'errore' ? (r.tipo === 'invio' ? `La mail non è partita. ${r.errore}` : `Non riuscito, ${DI_SERVIZIO[r.tipo]}: ${r.errore}`) : r.stato === 'fatta' ? r.esito?.testo : r.tipo === 'invio' ? 'Una mail aspetta ancora di partire: controlli che il campanaro sia al lavoro.' : `In corso: ${DI_SERVIZIO[r.tipo]}…`}</span><span class="riga">${r.tipo === 'invio' && r.stato === 'errore' ? h`<a class="b" href="#/decisioni">Apri la bozza</a>` : ''}${r.stato === 'attesa' && r.tipo !== 'invio' ? '' : h`<button class="testo" data-az="scarta-esito" data-id="${r.id}">${r.stato === 'attesa' ? 'Non inviare' : 'Chiudi'}</button>`}</span></div>`);
+  const l = (S.dati.richieste || []).filter((r) => r.tipo !== 'verbale' && !DI_SERVIZIO[r.tipo] && r.tipo !== 'pezzo' && r.id !== S.traduzione?.id && (!praticaId || r.praticaId === praticaId)).sort((a, b) => b.creatoIl.localeCompare(a.creatoIl)), che = { invito: 'la pratica dal testo', risposta: 'la bozza di mail', viaggio: 'le tappe del viaggio', traduci: 'la traduzione' };
+  return h`${servizio}${l.map((r) => h`<div class="striscia"><span>${r.stato === 'attesa' ? (Date.now() - new Date(r.creatoIl) > 6e5 ? `${motore()} non risponde da dieci minuti. Controlli il campanaro in Impostazioni.` : `${motore()} sta preparando ${che[r.tipo]}…`) : r.stato === 'errore' ? `${motore()} non è riuscito: ${r.errore}` : `${motore()} ha preparato ${che[r.tipo]}, da controllare.`}</span><span class="riga">${r.stato === 'fatta' ? h`<button class="b" data-az="apri-esito" data-id="${r.id}">Apri</button>` : ''}<button class="testo" data-az="scarta-esito" data-id="${r.id}">${r.stato === 'errore' ? 'Chiudi' : 'Scarta'}</button></span></div>`)}`;
 }
 
 /* ---------- Viaggi, spese e rimborsi ---------- */
@@ -775,16 +805,7 @@ function finestraSpesa(praticaId, s) {
   });
 }
 async function caricaRicevuta(id, praticaId, file, titolo) {
-  const p = trova('pratiche', praticaId), est = (file.name.match(/\.[a-z0-9]{2,5}$/i) || [''])[0];
-  const r = await conGoogle(async () => {
-    let cartella = p.cartellaId;
-    if (!cartella) {
-      const c = await google.creaCartella([p.inizio, p.titolo].filter(Boolean).join(' '), config[altro()].email); cartella = c.id;
-      scrivi([{ in: 'pratiche', id: praticaId, dati: { cartellaId: c.id, cartellaUrl: c.url } }], voce('ha creato la cartella', p.titolo, praticaId));
-    }
-    try { return await google.carica(new File([file], `Ricevuta ${titolo.replace(/[\\/:*?"<>|]/g, ' ')}${est}`, { type: file.type }), cartella); }
-    catch (x) { if ([403, 404].includes(x.stato)) throw new Error('la cartella è stata creata dall’altro account. La spesa è salvata; la ricevuta va aggiunta da Drive'); throw x; }
-  });
+  const est = (file.name.match(/\.[a-z0-9]{2,5}$/i) || [''])[0], r = await caricaInPratica(praticaId, file, `Ricevuta ${titolo.replace(/[\\/:*?"<>|]/g, ' ')}${est}`);
   if (r) { scrivi([{ in: 'spese', id, dati: { ricevutaUrl: r.webViewLink } }]); avviso('Ricevuta caricata.'); }
 }
 function segnaRimborso(id, a) {
@@ -795,6 +816,109 @@ function segnaRimborso(id, a) {
 function mailRimborso(id, stato0) {
   const p = trova('pratiche', id), l = diPratica('spese', id).filter((s) => s.rimborso === stato0), firma = vivi('manuale').find((x) => x.categoria === 'firma')?.testo;
   finestraRisposta(id, null, M.riempi(V.testoRimborso(p, l, stato0 === 'chiesto', firma), p));
+}
+
+/* ---------- Dossier della vigilia ---------- */
+function giorniDi(p) {
+  const v = S.regoleVecchie ? null : V.viaggiDi([p], vivi('tappe'))[0], tutti = [p.inizio, p.fine, v?.da, v?.a].filter(Boolean).sort(); if (!tutti.length) return [];
+  const l = []; for (let g = tutti[0]; g <= tutti[tutti.length - 1] && l.length < 14; g = D.piuGiorni(g, 1)) l.push(g); return l;
+}
+function strisciaVigilia(g) {
+  const l = vivi('pratiche').filter((p) => ['accettato', 'confermato'].includes(p.stato)).map((p) => [p, giorniDi(p)]).filter(([, d]) => d.length && d[0] <= D.piuGiorni(g, 1) && d[d.length - 1] >= g);
+  return l.slice(0, 3).map(([p, d]) => h`<div class="striscia"><span>${d[0] > g ? 'Domani' : d[0] === g ? 'Oggi' : 'In corso'}: ${p.titolo}.</span><a class="b" href="#/dossier/${p.id}">${icona('file-text')}Apri il dossier</a></div>`);
+}
+function vDossier() {
+  const p = trova('pratiche', S.id);
+  if (!p) return S.pronte.has('pratiche') ? vuoto('Questa pratica non esiste più.', h`<a class="b" href="#/pratiche">Torna alle pratiche</a>`) : h`<p class="quieto">Carico…</p>`;
+  const g = giorniDi(p), att = aperteDi(p).sort(D.ordineAttivita), file = vivi('file').filter((f) => f.praticaId === p.id && url(f.url)), dec = vivi('decisioni').filter((d) => d.praticaId === p.id && !d.bozza && ['si', 'no'].includes(d.stato));
+  const tappe = S.regoleVecchie ? [] : diPratica('tappe', p.id).sort(V.ordineTappe), verb = vivi('verbali').filter((x) => x.praticaId === p.id && url(x.url)), dato = (t, v) => (v ? h`<div><dt>${t}</dt><dd>${v}</dd></div>` : '');
+  const riga = (e) => h`<li><time>${e.ora || ''}${e.oraFine ? `–${e.oraFine}` : ''}</time><span>${e.pratica === p.id && !e.biglietto ? h`<strong>${e.titolo}</strong>` : e.titolo}${e.luogo ? h`<small>${e.luogo}</small>` : ''}</span></li>`;
+  const alloggi = tappe.filter((t) => t.mezzo === 'alloggio'), tel = (s) => String(s || '').split(/(\+?\d[\d ./-]{6,}\d|[^\s,;<>]+@[^\s,;<>]+\.[a-z]{2,})/i).map((x, i) => (i % 2 ? h`<a href="${/@/.test(x) ? 'mailto:' + x : 'tel:' + x.replace(/[^\d+]/g, '')}">${x}</a>` : x));
+  return h`<p class="ritorno"><a href="#/pratica/${p.id}">${icona('arrow-left')}Torna alla pratica</a></p>
+  <article class="dossier">${testa(p.titolo, [D.TIPI[p.tipo], p.committente].filter(Boolean).join(', '), h`<button class="b primo" data-az="stampa">${icona('printer')}Stampa o salva in PDF</button>`)}
+  <section class="carta"><dl>${dato('Quando', p.inizio && `${D.dataLunga(p.inizio)}${p.fine && p.fine !== p.inizio ? ` – ${D.dataLunga(p.fine)}` : ''}${p.ora ? `, ore ${p.ora}${p.oraFine ? `–${p.oraFine}` : ''}` : ''}`)}${dato('Dove', p.luogo && h`<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.luogo)}" target="_blank" rel="noopener">${p.luogo}</a>`)}${dato('Contatto', p.contatto && tel(p.contatto))}${dato('Compenso', p.compenso)}</dl>${p.note ? h`<p>${tel(p.note).map((x) => (typeof x === 'string' ? righe(x) : x))}</p>` : ''}</section>
+  ${g.length ? h`<section><h2>Programma</h2>${g.map((d) => { const l = giornata(d).sort((a, b) => (a.ora || '').localeCompare(b.ora || '')); return h`<div class="gg"><h3>${D.dataLunga(d)}</h3>${l.length ? h`<ol>${l.map(riga)}</ol>` : h`<p class="quieto">Niente in agenda.</p>`}</div>`; })}</section>` : ''}
+  ${tappe.length ? h`<section><h2>Viaggio e alloggio</h2><ul class="bio">${tappe.map((t) => h`<li><strong>${V.titoloTappa(t)}</strong><br>${D.dataLunga(t.data)}${t.ora ? `, ${t.ora}` : ''}${t.oraFine || t.dataFine ? ` – ${[t.dataFine && t.dataFine !== t.data && D.dataLunga(t.dataFine), t.oraFine].filter(Boolean).join(', ')}` : ''}${t.codice ? h`<br>Codice <strong>${t.codice}</strong>` : ''}${t.nota ? h`<br>${t.nota}` : ''}${alloggi.includes(t) ? h`<br><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(t.a)}" target="_blank" rel="noopener">Apri la mappa</a>` : ''}</li>`)}</ul></section>` : ''}
+  ${dec.length ? h`<section><h2>Deciso</h2><ul class="bio">${dec.map((d) => h`<li>${d.domanda} <strong>${ESITI[d.stato]}</strong>${d.risposta ? `. ${d.risposta}` : ''}</li>`)}</ul></section>` : ''}
+  ${att.length ? h`<section><h2>Ancora da fare</h2><ul class="bio">${att.map((a) => h`<li>${a.titolo} <small>${nome(a.responsabile)}${a.scadenza ? `, entro ${D.dataBreve(a.scadenza)}` : ''}</small></li>`)}</ul></section>` : ''}
+  ${file.length || url(p.cartellaUrl) || verb.length ? h`<section><h2>File</h2><ul class="bio">${url(p.cartellaUrl) ? h`<li><a href="${url(p.cartellaUrl)}" target="_blank" rel="noopener">Cartella in Drive</a></li>` : ''}${file.map((f) => h`<li><a href="${url(f.url)}" target="_blank" rel="noopener">${f.nome}</a></li>`)}${verb.map((x) => h`<li><a href="${url(x.url)}" target="_blank" rel="noopener">Verbale: ${x.titolo}</a></li>`)}</ul></section>` : ''}
+  <p class="nota">Preparato con Squilla il ${D.dataBreve(oggi())}${S.modo === 'condiviso' && !S.agenda ? '. L’agenda di Google non era collegata: il programma contiene solo i dati di Squilla' : ''}.</p></article>`;
+}
+
+/* ---------- Traduzioni ---------- */
+const traduce = () => geminiAttivo() && scriptDa('0.6.0');
+const scegliLingua = (id, v) => h`<select name="lingua" id="${id}" aria-label="Lingua">${LINGUE.map((x) => h`<option ${new Html(x === v ? 'selected' : '')}>${x}</option>`)}</select>`;
+function finestraTraduci(praticaId) {
+  finestra(praticaId ? 'Traduci la mail' : 'Traduzione', h`<label>Traduci in${scegliLingua('lingua', mem.leggi('linguaLetta') || 'italiano')}</label>
+    ${praticaId ? h`<p>${motore()} legge l’ultima mail ricevuta in questa pratica.</p><details><summary>Oppure incolli un altro testo</summary><textarea name="testo" rows="8" aria-label="Testo"></textarea></details>` : h`<label>Testo<textarea name="testo" rows="10" required autofocus></textarea></label>`}
+    <p class="nota">Il testo passa per ${motore()}. Squilla conserva solo la traduzione, finché non la scarta e al massimo per qualche giorno.</p>`, 'Traduci', (v) => { mem.scrivi('linguaLetta', v.lingua); chiedi({ tipo: 'traduci', lingua: v.lingua, testo: (v.testo || '').slice(0, 30000), praticaId: praticaId || '' }); });
+}
+function traduciBozza() {
+  const f = $('form', FIN), t = f.testo.value.trim(); if (!t) return avviso('Scriva prima il testo.');
+  mem.scrivi('linguaScritta', f.lingua.value); S.originale = f.testo.value;
+  S.traduzione = { id: '', testo: f.testo.value, form: f }; S.traduzione.id = chiedi({ tipo: 'traduci', lingua: f.lingua.value, testo: t, praticaId: f.dataset.pratica || '' });
+  $('#stato-traduzione').innerHTML = h`Traduco: di solito basta un minuto. Lasci aperta questa finestra.`; $('[data-az=traduci-bozza]', f).disabled = true;
+}
+/* Se nel frattempo la finestra è stata chiusa o il testo è cambiato, la traduzione si ritrova in Oggi. */
+function traduzionePronta(r) {
+  const t = S.traduzione, f = t.form, viva = FIN.open && FIN.contains(f); S.traduzione = null;
+  if (!viva) { disegna(); return squillo(r.stato === 'errore' ? r.errore : 'La traduzione è pronta.', '#/oggi'); }
+  const st = $('#stato-traduzione'); $('[data-az=traduci-bozza]', f).disabled = false;
+  if (r.stato === 'errore') { st.innerHTML = h`<span class="rosso">${r.errore}</span>`; return scarta(r.id); }
+  if (f.testo.value !== t.testo) { st.innerHTML = h`Il testo è cambiato mentre traducevo, quindi non l’ho sostituito: la traduzione è in Oggi.`; return disegna(); }
+  f.testo.value = r.esito.testo; st.innerHTML = h`Tradotto${r.esito.lingua ? `, lingua di partenza: ${r.esito.lingua}` : ''}${r.esito.tagliato ? ', solo la prima parte' : ''}. <button type="button" class="testo" data-az="bozza-originale">Torna al testo di prima</button>`; scarta(r.id);
+}
+
+/* ---------- Allegati ---------- */
+const peso = (n) => (!n ? '' : n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} kB` : `${(n / 1e6).toFixed(1).replace('.', ',')} MB`);
+function vAllegati(p, scelti) {
+  const std = trova('servizio', 'allegati')?.voci || [], visti = new Set(), gruppi = [];
+  const gruppo = (titolo, l) => { const x = l.filter((a) => a.id && !visti.has(a.id) && visti.add(a.id)); if (x.length) gruppi.push([titolo, x]); };
+  gruppo('Già scelti', scelti);
+  gruppo('Cartella degli allegati', std.filter((x) => !x.cartella)); [...new Set(std.map((x) => x.cartella).filter(Boolean))].forEach((c) => gruppo(c, std.filter((x) => x.cartella === c)));
+  if (p) { gruppo('File della pratica', vivi('file').filter((f) => f.praticaId === p.id).map((f) => ({ id: M.idDrive(f.url), nome: f.nome }))); if (!S.regoleVecchie) gruppo('Ricevute', diPratica('spese', p.id).filter((s) => s.ricevutaUrl).map((s) => ({ id: M.idDrive(s.ricevutaUrl), nome: `Ricevuta: ${s.titolo}` }))); }
+  const casella = (x, si) => h`<label class="interruttore"><input type="checkbox" name="allegato" value="${JSON.stringify({ id: x.id, nome: x.nome, peso: x.peso || 0 })}" ${new Html(si ? 'checked' : '')}>${x.nome}<small>${peso(x.peso)}</small></label>`;
+  return h`<details class="allegati" ${new Html(scelti.length ? 'open' : '')}><summary>${icona('paperclip')}Allegati<b id="quanti-allegati">${scelti.length ? ` (${scelti.length})` : ''}</b></summary><div id="elenco-allegati">${gruppi.map(([t, l]) => h`<p class="contesto">${t}</p>${l.map((x) => casella(x, scelti.some((y) => y.id === x.id)))}`)}</div>
+    ${gruppi.length ? '' : h`<p class="quieto">Nessun file disponibile.${S.modo === 'condiviso' && !impostazioni().allegatiId ? ' La cartella degli allegati si indica in Impostazioni.' : ''}</p>`}
+    ${p ? h`<label class="b">${icona('upload')}Dal dispositivo<input type="file" class="muto" data-cambia="allegato-nuovo" data-id="${p.id}"></label>` : ''}<p class="nota">In tutto al massimo 18 MB. I documenti di Google partono in PDF.</p></details>`;
+}
+async function caricaInPratica(praticaId, file, nomeFile) {
+  const p = trova('pratiche', praticaId);
+  return conGoogle(async () => {
+    let cartella = p.cartellaId;
+    if (!cartella) {
+      const c = await google.creaCartella([p.inizio, p.titolo].filter(Boolean).join(' '), config[altro()].email); cartella = c.id;
+      scrivi([{ in: 'pratiche', id: praticaId, dati: { cartellaId: c.id, cartellaUrl: c.url } }], voce('ha creato la cartella', p.titolo, praticaId));
+    }
+    try { return await google.carica(new File([file], nomeFile, { type: file.type }), cartella); }
+    catch (x) { if ([403, 404].includes(x.stato)) throw new Error('la cartella della pratica è stata creata dall’altro account. Il file va aggiunto da Drive'); throw x; }
+  });
+}
+async function allegaDalDispositivo(c) {
+  const file = c.files[0], f = c.form; if (!file) return;
+  if (file.size > 18e6) { c.value = ''; return avviso('Il file supera i 18 MB.', { errore: true }); }
+  c.disabled = true; const r = await caricaInPratica(c.dataset.id, file, file.name); c.disabled = false; c.value = ''; if (!r) return;
+  scrivi([{ in: 'file', id: nuovoId(), dati: { nome: r.name, url: r.webViewLink, praticaId: c.dataset.id } }], voce('ha caricato', r.name, c.dataset.id));
+  if (!FIN.contains(f)) return;
+  $('#elenco-allegati').insertAdjacentHTML('beforeend', h`<label class="interruttore"><input type="checkbox" name="allegato" value="${JSON.stringify({ id: r.id, nome: r.name, peso: file.size })}" checked>${r.name}<small>${peso(file.size)}</small></label>`); contaAllegati(f);
+}
+const contaAllegati = (f) => { const n = f.querySelectorAll('[name=allegato]:checked').length; $('#quanti-allegati').textContent = n ? ` (${n})` : ''; };
+function vInvio() {
+  if (S.modo !== 'condiviso' || !campanaroVivo()) return '';
+  const i = impostazioni(), a = trova('servizio', 'allegati'), mio = S.ruolo === 'titolare', link = i.allegatiId && `https://drive.google.com/drive/folders/${i.allegatiId}`;
+  if (!scriptDa('0.6.0')) return mio ? h`<section class="carta"><h2>Invio e allegati</h2><p>L’invio da parte di ${nome('assistente')}, gli allegati e le traduzioni si attivano con il nuovo script del campanaro.</p></section>` : '';
+  return h`<section class="carta"><h2>Invio e allegati</h2>
+    ${mio ? h`<label class="interruttore"><input type="checkbox" data-cambia="invio-diretto" ${new Html(i.invioDiretto === false ? '' : 'checked')}>${nome('assistente')} invia le mail senza la mia approvazione</label>` : h`<p>${i.invioDiretto === false ? `Le mail partono dopo l’approvazione di ${nome('titolare')}.` : `Le mail che prepara partono subito, dall’indirizzo di ${nome('titolare')}.`}</p>`}
+    <p>${link ? (a?.errore || `Cartella degli allegati: ${plurale(a?.voci?.length || 0, 'file', 'file')}. Si aggiorna ogni quarto d’ora.`) : 'La cartella degli allegati raccoglie foto, biografie e documenti che servono spesso.'}</p>
+    <div class="riga">${link ? h`<a class="b" href="${link}" target="_blank" rel="noopener">${icona('folder-open')}Apri la cartella</a><button class="b" data-az="aggiorna-allegati">Aggiorna l’elenco</button>` : mio ? h`<button class="b" data-az="crea-allegati">${icona('folder-open')}Crea la cartella</button>` : ''}</div>
+    ${mio && !S.regoleVecchie ? h`<details><summary>${link ? 'Usa un’altra cartella' : 'Ho già una cartella'}</summary><p>Incolli l’indirizzo della cartella di Drive. Se ${nome('assistente')} deve aggiungere file, la condivida anche con il suo account.</p><form data-invio="allegati"><label>Indirizzo della cartella<input type="url" name="cartella" id="s-cartella" data-tieni value="${link || ''}" placeholder="https://drive.google.com/drive/folders/…"></label><button class="b">Salva</button></form></details>` : ''}</section>`;
+}
+function vCopie() {
+  const l = trova('servizio', 'copie')?.voci || [], u = l[0], vecchia = u && Date.now() - new Date(u.quando) > 10 * 864e5;
+  return h`<p class="${vecchia ? 'tardi' : ''}">${u ? `Ultima copia in Drive: ${momento(u.quando)}, ${u.voci} voci.` : 'La prima copia in Drive arriva entro pochi minuti.'}</p><p>Squilla ne salva una ogni settimana e tiene le ultime dodici, in una cartella che vede solo lei. Contengono anche le note riservate: non condivida quella cartella.</p>
+    <details><summary>Ripristina una copia</summary><form data-invio="ripristino">${l.length ? h`<label>Copia<select name="copiaId">${l.map((x) => h`<option value="${x.id}">${momento(x.quando)}, ${x.voci} voci${/prima-del-ripristino/.test(x.nome) ? ', prima di un ripristino' : ''}</option>`)}</select></label>` : ''}
+      <label>${l.length ? 'Oppure un file scaricato' : 'File scaricato'}<input type="file" name="file" accept=".json,application/json"></label>
+      <label class="interruttore"><input type="radio" name="modo" value="manca" checked>Rimetti solo ciò che manca</label><label class="interruttore"><input type="radio" name="modo" value="tutto">Riporta le voci com’erano nella copia</label><button class="b">Ripristina</button></form></details>`;
 }
 
 /* ---------- Bilancio ---------- */
@@ -849,6 +973,7 @@ function vManuale() {
   const m = vivi('manuale');
   return h`${testa('Manuale', 'Le regole e i testi che servono a lavorare senza chiedere ogni volta.', h`<button class="b primo" data-az="nuova-voce">${icona('plus')}Nuova voce</button>`)}
   ${S.pronte.has('manuale') && !m.some((x) => x.categoria === 'liste') ? h`<div class="striscia"><span>Le liste tipo creano le attività quando un impegno viene accettato.</span><button class="b" data-az="liste-iniziali">Aggiungi tre liste di partenza</button></div>` : ''}
+  ${S.pronte.has('manuale') && !(S.dati.manuale || []).some((x) => x.id.startsWith('modello-')) ? h`<div class="striscia"><span>Quindici risposte pronte, dieci in italiano e cinque in inglese, da correggere come si vuole.</span><button class="b" data-az="modelli-iniziali">Aggiungi le risposte modello</button></div>` : ''}
   ${Object.entries(D.CATEGORIE).map(([k, t]) => { const x = m.filter((v) => v.categoria === k); return x.length ? h`<section><h2>${t}</h2><div class="voci">${x.map((v) => h`<article class="carta"><h3>${v.titolo}</h3>${k === 'liste' ? h`<ul>${D.vociLista([v], v.tipo).map((r) => h`<li>${r}</li>`)}</ul>` : h`<p>${righe(v.testo)}</p>`}<div class="riga"><button class="testo" data-az="copia-voce" data-id="${v.id}">Copia</button><button class="testo" data-az="modifica-voce" data-id="${v.id}">Modifica</button></div></article>`)}</div></section>` : ''; })}
   ${m.length ? '' : vuoto('Il manuale è vuoto.')}`;
 }
@@ -862,21 +987,22 @@ function vImpostazioni() {
   ${cond ? h`<section class="carta"><h2>Account</h2><p>${nome(S.ruolo)}, ${config[S.ruolo].email}</p><div class="riga"><button class="b" data-az="google">${google.pronto ? 'Rinnova l’accesso a Google' : 'Collega Google'}</button><button class="b" data-az="esci">${icona('log-out')}Esci</button></div></section>
   <section class="carta"><h2>Posta</h2>${S.ruolo === 'titolare' ? (postaAttiva() ? h`<p>${S.errorePosta || `Collegata. Le mail con l’etichetta “${ETICHETTA}” diventano pratiche quando Squilla è aperta su questo dispositivo. L’app vede oggetto, mittente e date, non il testo.`}</p><div class="riga"><button class="b" data-az="guarda-posta">${icona('mail')}Controlla ora</button><button class="b" data-az="scollega-posta">Scollega la posta</button></div>` : h`<p>Le mail con l’etichetta “${ETICHETTA}” possono diventare pratiche, e le risposte approvate partire dalla sua casella. L’app vede oggetto, mittente e date, non il testo.</p><div class="riga"><button class="b" data-az="collega-posta">${icona('mail')}Collega la posta</button></div>`)
     : h`<p>Per aprire le mail dalle pratiche, entri in Gmail nella casella delegata di ${nome('titolare')}, copi l’indirizzo dalla barra del browser e lo incolli qui.</p><form data-invio="casella"><label>Indirizzo della casella delegata<input name="casella" type="url" placeholder="https://mail.google.com/mail/u/0/d/…" value="${mem.leggi('casella')}"></label><button class="b">Salva</button></form>`}</section>
+  ${vInvio()}
   <section class="carta"><h2>Altri dispositivi</h2><p>Con questo codice si collega un altro PC, Mac o telefono, oppure il dispositivo di ${nome(altro())}. Non contiene password: per entrare serve comunque uno dei due account.</p><div class="riga"><button class="b" data-az="copia-codice">${icona('copy')}Copia il codice</button><button class="b" data-az="copia-link">${icona('link')}Copia l’indirizzo</button></div></section>
   <section class="carta"><h2>Protezione dei dati</h2><p>${S.ruolo === 'titolare' ? 'Le regole dell’archivio stabiliscono chi può leggere e modificare. La verifica va eseguita dall’account dell’assistente.' : 'La verifica prova a leggere le note riservate e a cancellare una pratica inesistente: entrambi i tentativi devono essere respinti.'}</p><div class="riga">${S.ruolo === 'assistente' ? h`<button class="b" data-az="verifica">${icona('shield-check')}Verifica la protezione</button>` : h`<button class="b" data-az="copia-regole">${icona('copy')}Copia le regole</button>`}</div></section>` : ''}
   ${vCampanaro()}
   <section class="carta"><h2>Avvisi</h2><p>${mem.leggi('push') && notifiche === 'granted' ? 'Questo dispositivo riceve gli avvisi anche ad app chiusa.' : notifiche === 'denied' ? 'Le notifiche sono bloccate nelle impostazioni del dispositivo.' : 'Questo dispositivo può ricevere gli avvisi anche ad app chiusa. Su iPhone e iPad serve l’app installata nella schermata Home.'}</p>
     <div class="riga">${self.SQUILLA_PROVA ? '' : mem.leggi('push') && notifiche === 'granted' ? h`<button class="b" data-az="ferma-push">Disattiva qui</button>` : h`<button class="b" data-az="notifiche">${icona('bell')}Attiva su questo dispositivo</button>`}<button class="b" data-az="prova-suono">Ascolta la squilla</button><label class="interruttore"><input type="checkbox" data-cambia="suono" ${new Html(mem.leggi('suono') === false ? '' : 'checked')}>Suono</label></div></section>
   <section class="carta"><h2>Aspetto</h2><div class="scelte" role="group" aria-label="Tema">${[['auto', 'Come il dispositivo'], ['chiaro', 'Chiaro'], ['scuro', 'Scuro']].map(([k, t]) => h`<button data-az="tema" data-v="${k}" aria-pressed="${String(tema === k)}">${t}</button>`)}</div></section>
-  ${S.ruolo === 'titolare' ? h`<section class="carta"><h2>Copia di sicurezza</h2><p>Scarica un file con tutti i dati, comprese le note riservate.</p><div class="riga">${self.SQUILLA_PROVA ? '' : h`<button class="b" data-az="esporta">${icona('download')}Scarica i dati</button>`}${cond ? '' : h`<button class="b" data-az="azzera">Rimetti i dati di esempio</button>`}</div></section>` : ''}
+  ${S.ruolo === 'titolare' ? h`<section class="carta"><h2>Copia di sicurezza</h2>${cond && scriptDa('0.6.0') ? vCopie() : h`<p>Scarica un file con tutti i dati, comprese le note riservate.</p>`}<div class="riga">${cond && scriptDa('0.6.0') ? h`<button class="b" data-az="copia-ora">Fai una copia adesso</button>` : ''}${self.SQUILLA_PROVA ? '' : h`<button class="b" data-az="esporta">${icona('download')}Scarica i dati</button>`}${cond ? '' : h`<button class="b" data-az="azzera">Rimetti i dati di esempio</button>`}</div></section>` : ''}
   <section class="carta"><h2>Informazioni</h2>${vVersione()}<p>© 2026 Paolo Benanti. Uso non commerciale secondo la licenza PolyForm Noncommercial 1.0.0. Per la licenza: <a href="mailto:info@paolobenanti.com">info@paolobenanti.com</a>.</p><p class="nota">L’icona e la schermata d’avvio sono una stilizzazione del disegno di Michelangelo per la piazza del Campidoglio.</p>${self.SQUILLA_PROVA ? '' : h`<p><a href="guida.html" target="_blank" rel="noopener">Guida all’uso</a></p>`}</section></div>`;
 }
 
 /* ---------- finestre ---------- */
-function finestra(titolo, corpo, tasto, fatto) {
-  FIN.innerHTML = h`<form method="dialog"><header><h2>${titolo}</h2><button type="button" class="nudo" data-chiudi aria-label="Chiudi">${icona('x')}</button></header>${corpo}<footer class="riga"><button type="button" class="b" data-chiudi>Annulla</button><button class="b primo">${tasto}</button></footer></form>`;
+function finestra(titolo, corpo, tasto, fatto, secondo) {
+  FIN.innerHTML = h`<form method="dialog"><header><h2>${titolo}</h2><button type="button" class="nudo" data-chiudi aria-label="Chiudi">${icona('x')}</button></header>${corpo}<footer class="riga"><button type="button" class="b" data-chiudi>Annulla</button>${secondo ? h`<button class="b" name="_secondo">${secondo}</button>` : ''}<button class="b primo">${tasto}</button></footer></form>`;
   const f = $('form', FIN);
-  f.onsubmit = (e) => { e.preventDefault(); const v = Object.fromEntries([...new FormData(f)].map(([k, x]) => [k, typeof x === 'string' ? x.trim() : x])); if (fatto(v, f) !== false) FIN.close(); };
+  f.onsubmit = (e) => { e.preventDefault(); const v = Object.fromEntries([...new FormData(f)].map(([k, x]) => [k, typeof x === 'string' ? x.trim() : x])); if (e.submitter?.name === '_secondo') v._secondo = true; if (fatto(v, f) !== false) FIN.close(); };
   if (!FIN.open) FIN.showModal();
   $('[autofocus]', FIN)?.focus();
 }
@@ -890,6 +1016,7 @@ function finestraNuova() {
     <button data-az="nuova-attivita">${icona('list-checks')}<span><strong>Attività</strong><small>Una cosa da fare, con chi e quando</small></span></button>
     <button data-az="nuova-pratica">${icona('folder-open')}<span><strong>Pratica</strong><small>Un invito, un viaggio, un progetto</small></span></button>
     ${geminiAttivo() ? h`<button data-az="gemini-invito">${icona('mail')}<span><strong>Pratica da un testo</strong><small>${motore()} legge un invito e compila la scheda</small></span></button>` : ''}
+    ${traduce() ? h`<button data-az="traduci-testo">${icona('languages')}<span><strong>Traduzione</strong><small>Una mail o un messaggio, nella lingua che serve</small></span></button>` : ''}
     <button data-az="nuova-decisione">${icona('bell')}<span><strong>Decisione</strong><small>${S.ruolo === 'assistente' ? 'Una domanda a cui serve una risposta' : 'Una questione da non lasciare in sospeso'}</small></span></button></div>`;
   FIN.showModal();
 }
@@ -951,19 +1078,28 @@ function finestraRisposta(praticaId, d, bozza, fatto) {
   const p = praticaId && trova('pratiche', praticaId), m = vivi('manuale'), firma = m.find((x) => x.categoria === 'firma')?.testo;
   const modelli = m.filter((x) => ['risposte', 'biografie'].includes(x.categoria)), mia = S.ruolo === 'titolare';
   const b = d?.bozza || { a: p?.postaA || M.persona((p?.contatto || '').split(',').pop()).email, cc: '', oggetto: p?.postaOggetto ? M.conRe(p.postaOggetto) : p?.titolo || '', testo: bozza || (firma ? `\n\n${firma}` : '') };
+  const sola = inviaDaSola(), conAllegati = scriptDa('0.6.0');
   finestra(d ? 'La risposta' : p?.postaThread ? 'Prepara una risposta' : 'Prepara una mail', h`
     <div class="due"><label>A<input name="a" required value="${b.a}" autocomplete="off"></label><label>Cc<input name="cc" value="${b.cc}" autocomplete="off"></label></div>
     <label>Oggetto<input name="oggetto" required value="${b.oggetto}"></label>
     ${modelli.length ? h`<label>Inserisci dal Manuale<select name="modello"><option value="">Scelga un testo</option>${modelli.map((x) => h`<option value="${x.id}">${x.titolo}</option>`)}</select></label>` : ''}
     <label>Testo<textarea name="testo" rows="10" required autofocus>${b.testo}</textarea></label>
-    <label>Aspetto una risposta entro<input type="date" name="attesaEntro" value="${d?.attesaEntro}"><small>Facoltativo. Crea un promemoria che si chiude quando arriva la risposta.</small></label>
-    ${mia ? h`<p class="nota">Dopo il salvataggio la mail compare fra le decisioni: parte solo quando preme “Approva e invia”.</p>` : ''}`, mia ? 'Salva' : 'Manda in approvazione', (v, f) => {
-    for (const k of ['a', 'cc']) if (!M.destinatari(v[k]) || (k === 'a' && !v.a)) { f[k].setCustomValidity('Un indirizzo non è valido.'); f.reportValidity(); f[k].oninput = () => f[k].setCustomValidity(''); return false; }
-    const id = d?.id || nuovoId(), bozza = { a: M.destinatari(v.a).join(', '), cc: M.destinatari(v.cc).join(', '), oggetto: v.oggetto, testo: v.testo };
-    scrivi([{ in: 'decisioni', id, dati: { domanda: `${p?.postaThread ? 'Risposta' : 'Mail'} a ${bozza.a}`, bozza, attesaEntro: v.attesaEntro, praticaId: praticaId || '', stato: 'attesa', accetta: false, vista: false, ...(d ? {} : { risposta: '' }) } }], voce(d ? 'ha corretto la mail' : 'ha preparato una mail', v.oggetto, praticaId));
-    fatto?.(); return true;
-  });
-  const f = $('form', FIN);
+    ${traduce() ? h`<div class="traduci"><span>Traduci in</span>${scegliLingua('lingua-bozza', mem.leggi('linguaScritta') || 'inglese')}<button type="button" class="b" data-az="traduci-bozza">${icona('languages')}Traduci con ${motore()}</button><small id="stato-traduzione" role="status"></small></div>` : ''}
+    ${conAllegati ? vAllegati(p, b.allegati || []) : ''}
+    <label>Aspetto una risposta entro<input type="date" name="attesaEntro" value="${d?.attesaEntro}"><small>Facoltativo. Crea un promemoria che si chiude quando arriva la risposta.</small></label>`, sola ? 'Invia' : 'Manda in approvazione', (v, f) => {
+    const no = (k, m) => { f[k].setCustomValidity(m); f.reportValidity(); f[k].oninput = () => f[k].setCustomValidity(''); return false; };
+    for (const k of ['a', 'cc']) if (!M.destinatari(v[k]) || (k === 'a' && !v.a)) return no(k, 'Un indirizzo non è valido.');
+    const parte = sola && !v._secondo, resti = M.segnapostoRimasti(v.testo);
+    if (parte && resti.length) return no('testo', `Prima di inviare va completato ${resti.join(' ')}`);
+    const allegati = conAllegati ? [...f.querySelectorAll('[name=allegato]:checked')].map((x) => JSON.parse(x.value)) : b.allegati || [];
+    if (allegati.length > 10 || allegati.reduce((t, x) => t + x.peso, 0) > 18e6) { avviso('Gli allegati sono troppi o superano i 18 MB.', { errore: true }); return false; }
+    const id = d?.id || nuovoId(), bozza = { a: M.destinatari(v.a).join(', '), cc: M.destinatari(v.cc).join(', '), oggetto: v.oggetto, testo: v.testo, allegati }, autonoma = parte && !mia;
+    const dati = { domanda: `${p?.postaThread ? 'Risposta' : 'Mail'} a ${bozza.a}`, bozza, attesaEntro: v.attesaEntro, praticaId: praticaId || '', stato: 'attesa', accetta: false, vista: false, autonoma, ...(d ? {} : { risposta: '' }) };
+    scrivi([{ in: 'decisioni', id, dati }], parte ? null : voce(d && !d.autonoma ? 'ha corretto la mail' : 'ha preparato una mail', v.oggetto, praticaId));
+    fatto?.(); if (parte) approva({ ...d, id, ...dati });
+    return true;
+  }, sola ? (mia ? 'Salva senza inviare' : 'Chiedi l’approvazione') : '');
+  const f = $('form', FIN); f.dataset.pratica = praticaId || ''; f.addEventListener('change', (e) => { if (e.target.name === 'allegato') contaAllegati(f); });
   if (f.modello) f.modello.onchange = () => {
     const x = trova('manuale', f.modello.value); if (!x) return;
     const t = M.riempi(x.testo, p), c = f.testo.value, vuota = !c.replace(firma || '', '').trim();
@@ -978,6 +1114,10 @@ function finestraGemini(tipo, praticaId) {
 }
 function apriEsito(id) {
   const r = trova('richieste', id), via = () => scarta(id);
+  if (r.tipo === 'traduci') {
+    const e = r.esito;
+    return finestra('Traduzione', h`<p class="nota">${[e.da && `Mail di ${e.da}, ${momento(e.quando)}`, e.lingua && `lingua di partenza: ${e.lingua}`].filter(Boolean).join(', ')}${e.tagliato ? '. Il testo era lungo: qui c’è solo la prima parte' : ''}${e.da || e.lingua ? '.' : ''} È una traduzione automatica: per date, cifre e condizioni guardi l’originale.</p><textarea rows="14" readonly aria-label="Traduzione">${e.testo}</textarea>`, 'Copia', (v) => { if (v._secondo) setTimeout(() => finestraRisposta(r.praticaId)); else copia(e.testo, 'Traduzione copiata.'); }, r.praticaId ? 'Rispondi' : '');
+  }
   if (r.tipo === 'viaggio') {
     const l = r.esito.tappe, p = trova('pratiche', r.praticaId);
     if (!p) { avviso('La pratica non esiste più.'); return via(); }
@@ -1017,6 +1157,13 @@ const AZIONI = {
   'nuova-pratica'() { finestraPratica(); }, 'modifica-pratica'(b) { finestraPratica(trova('pratiche', b.dataset.id)); },
   'nuova-decisione'(b) { finestraDecisione(b.dataset.id || (S.pagina === 'pratica' ? S.id : '')); }, riproponi(b) { const d = trova('decisioni', b.dataset.id); d.bozza ? finestraRisposta(d.praticaId, d) : finestraDecisione(d.praticaId, d); },
   'nuova-risposta'(b) { finestraRisposta(b.dataset.id); }, approva(b) { approva(trova('decisioni', b.dataset.id), b.dataset.v); },
+  'traduci-mail'(b) { finestraTraduci(b.dataset.id); }, 'traduci-testo'() { finestraTraduci(); }, 'traduci-bozza'() { traduciBozza(); }, 'bozza-originale'() { const f = $('form', FIN); f.testo.value = S.originale; $('#stato-traduzione').innerHTML = ''; },
+  'copia-ora'() { chiediServizio({ tipo: 'copia' }, 'Copia richiesta: compare qui fra un minuto.'); }, 'aggiorna-allegati'() { chiediServizio({ tipo: 'allegati' }, 'Aggiorno l’elenco: di solito basta un minuto.'); },
+  async 'crea-allegati'() {
+    const c = await conGoogle(() => google.creaCartella('Allegati standard', config[altro()].email)); if (!c) return;
+    await scrivi([{ in: 'servizio', id: 'impostazioni', dati: { allegatiId: c.id } }], voce('ha creato la cartella', 'Allegati standard')); chiediServizio({ tipo: 'allegati' }, c.condivisa ? `Cartella creata e condivisa con ${nome(altro())}.` : 'Cartella creata, ma va condivisa a mano da Drive.');
+  },
+  stampa() { print(); },
   'nuova-tappa'(b) { finestraTappa(b.dataset.id); }, 'modifica-tappa'(b) { const t = trova('tappe', b.dataset.id); finestraTappa(t.praticaId, t); }, 'tappa-agenda'(b) { tappaInAgenda(trova('tappe', b.dataset.id)); },
   async 'togli-tappa'(b) {
     const t = trova('tappe', b.dataset.id), n = V.titoloTappa(t); if (FIN.open) FIN.close();
@@ -1038,6 +1185,7 @@ const AZIONI = {
   'guarda-posta'() { guardaPosta(true); },
   'nuova-voce'() { finestraVoce(); }, 'modifica-voce'(b) { finestraVoce(trova('manuale', b.dataset.id)); },
   'copia-voce'(b) { copia(trova('manuale', b.dataset.id).testo, 'Testo copiato.'); },
+  'modelli-iniziali'() { scrivi(Object.entries(MODELLI).map(([id, dati]) => ({ in: 'manuale', id, dati: { ...dati, archiviata: false } })), voce('ha aggiunto al manuale', 'le risposte modello')); },
   'liste-iniziali'() { scrivi(Object.entries(manualeIniziale()).map(([id, dati]) => ({ in: 'manuale', id, dati: { ...dati, archiviata: false } })), voce('ha aggiunto al manuale', 'le liste tipo di partenza')); },
   rispondi(b) { rispondi(b.dataset.id, b.dataset.v); },
   vista(b) { scrivi([{ in: 'decisioni', id: b.dataset.id, dati: { vista: true } }]); },
@@ -1106,6 +1254,25 @@ const INVII = {
     if (!!v.silenzioDa !== !!v.silenzioA) return avviso('Per il silenzio servono entrambi gli orari.', { errore: true });
     scrivi([{ in: 'servizio', id: 'impostazioni', dati: { briefingOra: v.briefingOra, briefing: !!v.briefing, fineSettimana: !!v.fineSettimana, silenzioDa: v.silenzioDa, silenzioA: v.silenzioA } }]); avviso('Salvato.');
   },
+  allegati(f, v) {
+    const id = M.idDrive(v.cartella);
+    if (v.cartella && (!id || !/folders/.test(v.cartella))) return avviso('Non sembra l’indirizzo di una cartella di Drive.', { errore: true });
+    scrivi([{ in: 'servizio', id: 'impostazioni', dati: { allegatiId: id } }]); chiediServizio({ tipo: 'allegati' }, 'Salvato. L’elenco dei file arriva in un minuto.');
+  },
+  async ripristino(f, v) {
+    const file = f.file.files[0], modo = v.modo;
+    if (!file && !v.copiaId) return avviso('Scelga una copia o un file.', { errore: true });
+    let testo = '';
+    if (file) {
+      try { testo = await file.text(); const c = JSON.parse(testo); if (c.app !== 'Squilla' || !c.dati) throw new Error(); } catch { return avviso('Questo file non è una copia di Squilla.', { errore: true }); }
+      if (testo.length > 15e6) return avviso('Il file è troppo grande.', { errore: true });
+    }
+    conferma('Ripristinare questa copia?', modo === 'tutto' ? 'Le voci presenti nella copia torneranno com’erano allora; quelle create dopo restano. Le mail già inviate non cambiano. Prima Squilla salva una copia dello stato attuale.' : 'Squilla rimette le voci che non ci sono più, comprese quelle cancellate di proposito, e non tocca le altre. Prima salva una copia dello stato attuale.', 'Ripristina', async () => {
+      const id = nuovoId(), pezzi = testo.match(/[\s\S]{1,200000}/g) || [];
+      for (let i = 0; i < pezzi.length; i += 1) await scrivi([{ in: 'richieste', id: nuovoId(), dati: { tipo: 'pezzo', per: id, n: i, testo: pezzi[i], di: S.ruolo, stato: 'attesa' } }]);
+      chiediServizio({ tipo: 'ripristino', modo, copiaId: file ? '' : v.copiaId, pezzi: pezzi.length }, 'Ripristino richiesto: di solito bastano un paio di minuti.', id);
+    });
+  },
   script(f, v) {
     const u = indirizzoScript(v.scriptUrl);
     if (v.scriptUrl && !u) return avviso('Non sembra l’indirizzo di uno script: comincia con “https://script.google.com/” e contiene “/projects/”.', { errore: true });
@@ -1137,6 +1304,8 @@ document.addEventListener('submit', (e) => {
 document.addEventListener('change', async (e) => {
   const c = e.target, k = c.dataset.cambia;
   if (k === 'stato') cambiaStato(c.dataset.id, c.value);
+  if (k === 'invio-diretto') scrivi([{ in: 'servizio', id: 'impostazioni', dati: { invioDiretto: c.checked } }], voce(c.checked ? 'ha permesso l’invio senza approvazione' : 'ha tolto l’invio senza approvazione', nome('assistente')));
+  if (k === 'allegato-nuovo') await allegaDalDispositivo(c);
   if (k === 'anno') { S.anno = c.value; disegna(); }
   if (k === 'suono') mem.scrivi('suono', c.checked);
   if (k === 'carica') {

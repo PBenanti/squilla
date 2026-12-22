@@ -1,0 +1,20 @@
+/* Squilla: Copyright (c) 2026 Paolo Benanti. Licenza PolyForm Noncommercial 1.0.0. Vedi LICENSE.md. */
+/* Risposte modello di partenza. Ciò che cambia ogni volta è un segnaposto: finché resta nel testo, la mail non parte. */
+const m = (titolo, testo) => ({ categoria: 'risposte', tipo: '', titolo, testo });
+export const MODELLI = {
+  'modello-ricevuto': m('Invito ricevuto', 'Gentile {nome},\n\ngrazie per l’invito. Controllo l’agenda e le rispondo entro [da completare: giorno].\n\nUn cordiale saluto'),
+  'modello-informazioni': m('Richiesta di informazioni', 'Gentile {nome},\n\ngrazie per l’invito. Prima di risponderle avrei bisogno di qualche dato: data e orario, luogo, durata e taglio dell’intervento, pubblico previsto, altri relatori. Mi dica anche se sono previsti un compenso e il rimborso delle spese di viaggio.\n\nUn cordiale saluto'),
+  'modello-conferma': m('Partecipazione confermata', 'Gentile {nome},\n\nconfermo la partecipazione a “{titolo}”, {data}, {luogo}. Le chiedo di mandarmi appena possibile il programma definitivo e il recapito di una persona da chiamare quel giorno.\n\nUn cordiale saluto'),
+  'modello-declino': m('Invito declinato, date occupate', 'Gentile {nome},\n\nla ringrazio per l’invito. In quei giorni ho già altri impegni e non posso accettare. Le auguro un buon lavoro.\n\nUn cordiale saluto'),
+  'modello-altra-data': m('Proposta di un’altra data', 'Gentile {nome},\n\nl’invito mi interessa, ma nella data che mi propone ho già un impegno. Potrei [da completare: una o due date]. Mi faccia sapere se una di queste va bene.\n\nUn cordiale saluto'),
+  'modello-materiali': m('Invio di biografia e foto', 'Gentile {nome},\n\nle mando in allegato la biografia e una foto per la locandina e per il sito. Se il testo va accorciato, mi mandi la versione ridotta prima di pubblicarla.\n\nUn cordiale saluto'),
+  'modello-logistica': m('Viaggio e alloggio', 'Gentile {nome},\n\nper organizzare il viaggio mi servono l’indirizzo della sede, l’ora in cui è bene arrivare e il nome dell’albergo. Mi dica anche se i biglietti li acquistate voi o se li anticipo io e poi chiedo il rimborso.\n\nUn cordiale saluto'),
+  'modello-vigilia': m('Ultima conferma', 'Gentile {nome},\n\nci vediamo {data}. Arrivo alle [da completare: ora]. Per la presentazione mi servono [da completare: proiettore, microfono, collegamento].\n\nUn cordiale saluto'),
+  'modello-grazie': m('Dopo l’incontro', 'Gentile {nome},\n\ngrazie per l’accoglienza e per la cura con cui avete organizzato la giornata. Se pubblicate la registrazione o le foto, mi mandi il collegamento.\n\nUn cordiale saluto'),
+  'modello-intervista': m('Intervista: condizioni', 'Gentile {nome},\n\nsono disponibile per l’intervista. Le chiedo di mandarmi prima le domande e di dirmi quanto spazio avete. Vorrei rileggere il testo prima della pubblicazione: lo restituisco entro un giorno.\n\nUn cordiale saluto'),
+  'modello-en-received': m('EN: invitation received', 'Dear {nome},\n\nThank you for the invitation. I am checking my calendar and will reply by [da completare: date].\n\nKind regards'),
+  'modello-en-details': m('EN: request for details', 'Dear {nome},\n\nThank you for the invitation. Before I reply, could you tell me the date and time, the venue, the length of the talk, the expected audience and the other speakers? Please also let me know whether there is a fee and whether travel is covered.\n\nKind regards'),
+  'modello-en-confirm': m('EN: confirmation', 'Dear {nome},\n\nI am glad to confirm that I will take part in “{titolo}” on [da completare: date], {luogo}. Please send me the final programme when it is ready, with a phone number I can call on the day.\n\nKind regards'),
+  'modello-en-decline': m('EN: decline', 'Dear {nome},\n\nThank you for the invitation. I already have other commitments on those days, so I have to decline. I wish you a good event.\n\nKind regards'),
+  'modello-en-materials': m('EN: biography and photo', 'Dear {nome},\n\nI attach my biography and a photo for your programme and website. If you need to shorten the text, please send me the short version before you publish it.\n\nKind regards'),
+};
