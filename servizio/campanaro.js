@@ -29,6 +29,7 @@ function ogniMinuto() {
     prova('avvisi', () => suona_(p, imp));
     prova('promemoria', () => promemoria_(p));
     prova('briefing', () => briefing_(p, imp));
+    if (ora - Number(p.getProperty('agendaAl') || 0) > 5 * 60e3 - 5e3) { p.setProperty('agendaAl', String(ora)); prova('agenda', copiaAgenda_); }
     if (ora - Number(p.getProperty('postaAl') || 0) > 5 * 60e3 - 5e3) { p.setProperty('postaAl', String(ora)); prova('posta', posta_); }
     if (ora - Number(p.getProperty('verbaliAl') || 0) > 15 * 60e3 - 5e3) { p.setProperty('verbaliAl', String(ora)); prova('verbali', verbali_); }
     if (ora - Number(p.getProperty('allegatiAl') || 0) > 15 * 60e3 - 5e3) { p.setProperty('allegatiAl', String(ora)); prova('allegati', () => elencaAllegati_(imp)); }
@@ -143,6 +144,22 @@ function promemoria_(p) {
     if (n > 10 || n < -30) return;
     fatti.id.push(a.id + a.ora); p.setProperty('promemoria', JSON.stringify(fatti));
     avvisa_(a.responsabile, { titolo: n > 0 ? `Alle ${a.ora}` : `Era per le ${a.ora}`, corpo: a.titolo, vai: a.praticaId ? `#/pratica/${a.praticaId}` : '#/attivita' });
+  });
+}
+
+/* ---------- agenda: due mesi, copiati per l'app. A chi assiste gli eventi privati arrivano come “Occupato”. ---------- */
+function copiaAgenda_() {
+  const da = piuGiorni(adesso_().oggi, -1), q = `singleEvents=true&orderBy=startTime&maxResults=250&timeMin=${encodeURIComponent(daIso(da).toISOString())}&timeMax=${encodeURIComponent(daIso(piuGiorni(da, 62)).toISOString())}`;
+  const l = (chiama_(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${q}`).items || []).filter((e) => e.start && e.end && e.status !== 'cancelled' && !(e.attendees || []).some((x) => x.self && x.responseStatus === 'declined') && !['workingLocation', 'birthday'].includes(e.eventType));
+  const breve = (t) => String(t || '').slice(0, 300), quando = (t) => (t.dateTime ? { dateTime: t.dateTime } : { date: t.date || '' });
+  ['titolare', 'assistente'].forEach((per) => {
+    const eventi = l.map((e) => {
+      const base = { id: e.id || '', status: e.status || '', start: quando(e.start), end: quando(e.end) };
+      if (per === 'assistente' && ['private', 'confidential'].includes(e.visibility)) return { ...base, summary: 'Occupato' };
+      return { ...base, summary: breve(e.summary) || 'Senza titolo', location: breve(e.location), htmlLink: e.htmlLink || '', hangoutLink: e.hangoutLink || '', squilla: (e.extendedProperties && e.extendedProperties.private && e.extendedProperties.private.squilla) || '' };
+    });
+    const id = `agenda-${per}`, prima = leggiDoc_('briefing', id), testo = JSON.stringify(eventi);
+    if (!prima || prima.eventi !== testo) salva_('briefing', id, { per, tipo: 'agenda', eventi: testo, aggiornatoIl: new Date().toISOString() });
   });
 }
 

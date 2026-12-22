@@ -242,7 +242,7 @@ async function caricaAgenda() {
   if (S.modo !== 'condiviso' || !google.pronto) return disegna();
   try {
     S.agenda = { eventi: await google.agenda(calendario(), oggi(), 60), quando: new Date().toISOString() };
-    mem.scrivi('agenda', S.agenda); S.erroreAgenda = '';
+    mem.scrivi('agenda', S.agenda); S.agenda.sessione = true; S.erroreAgenda = '';
   } catch (e) {
     if (!(e instanceof DaRicollegare)) S.erroreAgenda = e.stato === 404 ? 'L’agenda non è condivisa con questo account.' : e.stato === 403 ? 'Google non ha concesso l’accesso all’agenda. Controlli che l’API Calendar sia attiva e che il permesso sia stato dato.' : 'L’agenda non risponde.';
   }
@@ -295,7 +295,7 @@ async function approva(d, versione) {
   const resti = M.segnapostoRimasti(d.bozza.testo);
   if (resti.length) return avviso(`Nel testo è rimasto ${resti.join(' ')}: va completato prima dell’invio.`, { errore: true });
   /* Senza un accesso a Google aperto, con gli allegati o dall'account dell'assistente, la mail la spedisce lo script. */
-  const daScript = S.modo === 'condiviso' && (S.ruolo === 'assistente' || !!d.bozza.allegati?.length || (scriptDa('0.6.0') && !google.pronto));
+  const daScript = S.modo === 'condiviso' && (S.ruolo === 'assistente' || !!d.bozza.allegati?.length || (scriptDa('0.6.0') && !(google.pronto && postaAttiva())));
   if (daScript && !scriptDa('0.6.0')) return avviso(`Per ${S.ruolo === 'assistente' ? 'questo invio' : 'gli allegati'} serve il campanaro nella versione 0.6.0, acceso.`, { errore: true });
   if (S.modo === 'condiviso' && !daScript) {
     if (!postaAttiva()) mem.scrivi('posta', true), google.imposta(null);
@@ -439,7 +439,15 @@ const testa = (titolo, sotto, azioni) => h`<header class="testa"><div><h1>${tito
 const vuoto = (t, b) => h`<div class="vuoto"><p>${t}</p>${b || ''}</div>`;
 
 /* ---------- Oggi ---------- */
-const eventiDel = (g) => (S.agenda?.eventi || []).filter((e) => e.data <= g && e.fine >= g);
+/* Con un accesso a Google aperto vale l'agenda letta adesso; altrimenti quella che il campanaro copia ogni cinque minuti. */
+let agendaLetta = { testo: '', eventi: null };
+function agendaCampanaro() {
+  const a = scriptDa('0.6.1') && S.modo === 'condiviso' && (S.dati.briefing || []).find((x) => x.tipo === 'agenda'); if (!a) return null;
+  if (a.eventi !== agendaLetta.testo) { try { agendaLetta = { testo: a.eventi, eventi: JSON.parse(a.eventi).map((e) => Google.evento({ ...e, extendedProperties: { private: { squilla: e.squilla } } })) }; } catch { return null; } }
+  return agendaLetta;
+}
+const agenda = () => (google.pronto && S.agenda?.sessione ? S.agenda : agendaCampanaro() || S.agenda);
+const eventiDel = (g) => (agenda()?.eventi || []).filter((e) => e.data <= g && e.fine >= g);
 function giornata(g) {
   const ev = eventiDel(g).map((e) => ({ ...e, pratica: e.pratica && trova('pratiche', e.pratica) ? e.pratica : '' }));
   const gia = new Set(ev.map((e) => e.pratica).filter(Boolean));
@@ -493,8 +501,8 @@ function vOggi() {
   ${vBriefing(g)}${strisciaVigilia(g)}${vRichieste()}${strisciaRimborsi(g)}
   <form class="veloce" data-invio="veloce"><label class="muto" for="veloce">Nuova attività in una riga</label>${icona('plus')}
     <input id="veloce" name="riga" data-tieni autocomplete="off" placeholder="Chiamare la redazione domani alle 15 ${S.ruolo === 'titolare' ? '@assistente' : '@prof'}"><button class="b primo">Aggiungi</button></form>
-  ${S.modo === 'condiviso' && S.ruolo === 'titolare' && google.pronto && (!postaAttiva() || S.errorePosta) && mem.leggi('posta') !== false ? h`<div class="striscia"><span>${S.errorePosta || 'Squilla può aprire una pratica dalle mail con l’etichetta “Squilla”.'}</span><span class="riga"><button class="b" data-az="collega-posta">${S.errorePosta ? 'Riprova' : 'Collega la posta'}</button>${S.errorePosta ? '' : h`<button class="testo" data-az="posta-no">Non ora</button>`}</span></div>` : ''}
-  ${S.modo === 'condiviso' && (!google.pronto || S.erroreAgenda) ? h`<div class="striscia"><span>${S.erroreAgenda || (S.agenda ? 'L’agenda mostrata è l’ultima copia scaricata.' : 'L’agenda di Google non è ancora collegata.')}</span><button class="b" data-az="google">Collega Google</button></div>` : ''}
+  ${S.modo === 'condiviso' && S.ruolo === 'titolare' && !campanaroVivo() && google.pronto && (!postaAttiva() || S.errorePosta) && mem.leggi('posta') !== false ? h`<div class="striscia"><span>${S.errorePosta || 'Squilla può aprire una pratica dalle mail con l’etichetta “Squilla”.'}</span><span class="riga"><button class="b" data-az="collega-posta">${S.errorePosta ? 'Riprova' : 'Collega la posta'}</button>${S.errorePosta ? '' : h`<button class="testo" data-az="posta-no">Non ora</button>`}</span></div>` : ''}
+  ${S.modo === 'condiviso' && !agendaCampanaro() && (!google.pronto || S.erroreAgenda) ? h`<div class="striscia"><span>${S.erroreAgenda || (S.agenda ? 'L’agenda mostrata è l’ultima copia scaricata.' : 'L’agenda di Google non è ancora collegata.')}</span><button class="b" data-az="google">Collega Google</button></div>` : ''}
   <div class="oggi">
     <div>
       <section><h2>${S.ruolo === 'titolare' ? 'Attendono una risposta' : 'Risposte ricevute'}</h2>${n.length ? n.slice(0, 3).map(cartaDecisione) : h`<p class="quieto">${S.ruolo === 'titolare' ? 'Nessuna decisione in sospeso.' : 'Nessuna risposta nuova.'}</p>`}
@@ -842,7 +850,7 @@ function vDossier() {
   ${dec.length ? h`<section><h2>Deciso</h2><ul class="bio">${dec.map((d) => h`<li>${d.domanda} <strong>${ESITI[d.stato]}</strong>${d.risposta ? `. ${d.risposta}` : ''}</li>`)}</ul></section>` : ''}
   ${att.length ? h`<section><h2>Ancora da fare</h2><ul class="bio">${att.map((a) => h`<li>${a.titolo} <small>${nome(a.responsabile)}${a.scadenza ? `, entro ${D.dataBreve(a.scadenza)}` : ''}</small></li>`)}</ul></section>` : ''}
   ${file.length || url(p.cartellaUrl) || verb.length ? h`<section><h2>File</h2><ul class="bio">${url(p.cartellaUrl) ? h`<li><a href="${url(p.cartellaUrl)}" target="_blank" rel="noopener">Cartella in Drive</a></li>` : ''}${file.map((f) => h`<li><a href="${url(f.url)}" target="_blank" rel="noopener">${f.nome}</a></li>`)}${verb.map((x) => h`<li><a href="${url(x.url)}" target="_blank" rel="noopener">Verbale: ${x.titolo}</a></li>`)}</ul></section>` : ''}
-  <p class="nota">Preparato con Squilla il ${D.dataBreve(oggi())}${S.modo === 'condiviso' && !S.agenda ? '. L’agenda di Google non era collegata: il programma contiene solo i dati di Squilla' : ''}.</p></article>`;
+  <p class="nota">Preparato con Squilla il ${D.dataBreve(oggi())}${S.modo === 'condiviso' && !agenda() ? '. L’agenda di Google non era collegata: il programma contiene solo i dati di Squilla' : ''}.</p></article>`;
 }
 
 /* ---------- Traduzioni ---------- */
