@@ -61,10 +61,22 @@ export function esempi() {
         { testo: 'In ritardo: Sollecitare il rimborso di Lione.', vai: '#/attivita', attenzione: true },
         { testo: 'Domani: Seminario sui sistemi di decisione alle 15:00, Aula magna. Restano 2 cose da fare.', vai: '#/pratica/p3', attenzione: true }], ...base('servizio', 3) },
     },
-    servizio: { stato: { battito: new Date().toISOString(), versione: 'prova', errore: '' }, impostazioni: { briefingOra: '07:00' } },
+    verbali: {
+      v1: { titolo: 'Riunione di redazione', data: g(-1), url: 'https://example.org/verbale', praticaId: 'p4', stato: 'nuovo', condiviso: false, testo: 'Riepilogo\n\nLa redazione conferma l’uscita del volume in primavera. L’editore chiede il capitolo entro la fine del mese e propone una presentazione a marzo.\n\nPassaggi successivi\n\n- Mandare la bozza del capitolo\n- Verificare le date di marzo con la libreria', passi: [{ testo: 'Mandare la bozza del capitolo', responsabile: T, scadenza: g(9) }, { testo: 'Verificare le date di marzo con la libreria', responsabile: A, scadenza: '' }], ...base('servizio', 20) },
+    },
+    richieste: {},
+    servizio: { stato: { battito: new Date().toISOString(), versione: 'prova', errore: '', gemini: true }, impostazioni: { briefingOra: '07:00' } },
     registro: {
       r1: { chi: A, quando: ora(5), azione: 'ha chiesto una decisione', oggetto: 'Accettiamo il Festival di Valchiara?', rif: 'p1' },
       r2: { chi: T, quando: ora(26), azione: 'ha risposto sì', oggetto: 'Quale foto mandiamo per la locandina del seminario?', rif: 'p3' },
     },
   };
+}
+
+/* Nella prova Gemini non viene chiamato: queste risposte sono scritte a mano. */
+export function geminiFinto(r) {
+  const oggi = iso(new Date());
+  if (r.tipo === 'invito') return { titolo: 'Dialoghi sul futuro (esempio)', tipo: 'conferenza', committente: 'Associazione Lucerna (esempio)', contatto: 'Elena Sarti, dialoghi@example.org', luogo: 'Biblioteca civica', inizio: piuGiorni(oggi, 40), fine: '', ora: '17:30', oraFine: '19:00', compenso: 'Rimborso delle spese', note: 'Chiedono un intervento di trenta minuti e una risposta entro dieci giorni.' };
+  if (r.tipo === 'verbale') return { passi: [{ testo: 'Mandare la bozza del capitolo', responsabile: 'titolare', scadenza: piuGiorni(oggi, 9) }, { testo: 'Verificare le date di marzo con la libreria', responsabile: 'assistente', scadenza: '' }, { testo: 'Chiedere all’editore i tempi di stampa', responsabile: 'assistente', scadenza: '' }] };
+  return { testo: 'Gentile dottoressa,\n\ngrazie per l’invito. Accetto volentieri e le chiedo di confermarmi [da completare: orario di inizio].\n\nUn cordiale saluto\n\nIl professore' };
 }

@@ -22,7 +22,7 @@ test('entrano solo i due account verificati', () => {
     assert.ok(!puo('altro@example.org', op, r, { stato: 'attesa' }, { stato: 'attesa' })); assert.ok(!puo(null, op, r, {}, {}));
     assert.ok(!puo(T, op, r, {}, {}, { email_verified: false })); assert.ok(!puo(T, op, r, {}, {}, { firebase: { sign_in_provider: 'password' } }));
   }
-  assert.equal(Object.keys(permessi).length, 11);
+  assert.equal(Object.keys(permessi).length, 13);
 });
 test('note riservate e cancellazioni', () => {
   for (const op of ['read', 'create', 'update', 'delete']) { assert.ok(!puo(A, op, 'riservate', {}, {})); assert.ok(puo(T, op, 'riservate', {}, {})); }
@@ -47,4 +47,9 @@ test('dispositivi, briefing e servizio', () => {
   assert.ok(!puo(A, 'create', 'dispositivi', null, { ruolo: 'titolare' })); assert.ok(!puo(A, 'update', 'dispositivi', { ruolo: 'titolare' }, { ruolo: 'assistente' }));
   assert.ok(puo(A, 'read', 'briefing', { per: 'assistente' })); assert.ok(!puo(A, 'read', 'briefing', { per: 'titolare' })); assert.ok(!puo(T, 'create', 'briefing', null, { per: 'titolare' }));
   assert.ok(puo(T, 'update', 'servizio', {}, {}, { id: 'impostazioni' })); assert.ok(!puo(T, 'update', 'servizio', {}, {}, { id: 'stato' })); assert.ok(!puo(A, 'update', 'servizio', {}, {}, { id: 'impostazioni' }));
+});
+test('verbali e richieste', () => {
+  assert.ok(!puo(A, 'read', 'verbali', { condiviso: false }, {})); assert.ok(puo(A, 'read', 'verbali', { condiviso: true }, {})); assert.ok(puo(T, 'read', 'verbali', { condiviso: false }, {}));
+  assert.ok(!puo(A, 'update', 'verbali', { condiviso: false }, { condiviso: true })); assert.ok(!puo(A, 'update', 'verbali', { condiviso: true }, { condiviso: false })); assert.ok(!puo(T, 'create', 'verbali', null, {}));
+  assert.ok(!puo(A, 'read', 'richieste', { di: 'titolare' }, {})); assert.ok(!puo(A, 'create', 'richieste', null, { di: 'titolare', stato: 'attesa' })); assert.ok(puo(A, 'create', 'richieste', null, { di: 'assistente', stato: 'attesa' })); assert.ok(!puo(T, 'update', 'richieste', { di: 'titolare' }, { di: 'titolare' }));
 });

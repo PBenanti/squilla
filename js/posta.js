@@ -64,7 +64,7 @@ export function riempi(testo, p) {
   const v = p ? { nome: p.contatto && !/^\S+@/.test(p.contatto) ? p.contatto.split(',')[0].trim() : '', titolo: p.titolo, data: p.inizio && dataLunga(p.inizio), luogo: p.luogo, committente: p.committente } : {};
   return testo.replace(/\{(nome|titolo|data|luogo|committente)\}/g, (t, k) => v[k] || t);
 }
-export const segnapostoRimasti = (t) => [...new Set(t.match(/\{(?:nome|titolo|data|luogo|committente)\}|…,/g) || [])];
+export const segnapostoRimasti = (t) => [...new Set(t.match(/\{(?:nome|titolo|data|luogo|committente)\}|…,|\[da completare[^\]]*\]/g) || [])];
 
 export function linkGmail(p, ruolo, titolare, casella) {
   const id = (p.postaMsgId || '').replace(/[<>]/g, '');

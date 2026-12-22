@@ -2,7 +2,7 @@
 /* Due archivi con la stessa interfaccia: quello di prova vive nel browser, quello condiviso in Firestore. */
 import { esempi } from './esempi.js';
 
-export const SERVIZIO = ['briefing', 'servizio'];
+export const SERVIZIO = ['briefing', 'servizio', 'verbali', 'richieste'];
 export const RACCOLTE = ['pratiche', 'decisioni', 'attivita', 'file', 'manuale', 'commenti', 'registro'];
 export const nuovoId = () => {
   const a = crypto.getRandomValues(new Uint8Array(15));
@@ -22,7 +22,7 @@ export class ArchivioProva {
   azzera() { this.dati = esempi(); this.conserva(); this.ascolti.forEach((f) => f()); }
   conserva() { try { localStorage.setItem(this.chiave, JSON.stringify(this.dati)); } catch { /* resta in memoria */ } }
   ascolta(raccolta, fn) {
-    const emetti = () => fn(Object.entries(this.dati[raccolta] || {}).map(([id, d]) => ({ id, ...d })));
+    const emetti = () => fn(Object.entries(this.dati[raccolta] || {}).map(([id, d]) => ({ id, ...d })).filter((x) => (raccolta === 'verbali' ? this.ruolo === 'titolare' || x.condiviso : raccolta === 'richieste' ? x.di === this.ruolo : true)));
     this.ascolti.push(emetti); emetti();
     return () => { this.ascolti = this.ascolti.filter((f) => f !== emetti); };
   }
@@ -69,7 +69,7 @@ export class ArchivioCondiviso {
   }
   ascolta(raccolta, fn, errore) {
     const f = this.fb, c = f.collection(this.db, raccolta);
-    const q = raccolta === 'registro' ? f.query(c, f.orderBy('quando', 'desc'), f.limit(300)) : raccolta === 'briefing' ? f.query(c, f.where('per', '==', this.ruolo)) : c;
+    const q = raccolta === 'registro' ? f.query(c, f.orderBy('quando', 'desc'), f.limit(300)) : raccolta === 'briefing' ? f.query(c, f.where('per', '==', this.ruolo)) : raccolta === 'richieste' ? f.query(c, f.where('di', '==', this.ruolo)) : raccolta === 'verbali' && this.ruolo === 'assistente' ? f.query(c, f.where('condiviso', '==', true)) : c;
     return f.onSnapshot(q, { includeMetadataChanges: false }, (s) => {
       const v = s.docs.map((d) => {
         const x = d.data({ serverTimestamps: 'estimate' });

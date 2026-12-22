@@ -34,7 +34,16 @@
 <li>In Impostazioni, sezione “Campanaro”, segua i cinque passaggi: i pulsanti copiano lo script già compilato, il manifest e indicano il numero del progetto.</li>
 <li>Alla prima esecuzione di <code>avvia</code> Google chiede i permessi: archivio, avvisi, agenda in sola lettura, intestazioni della posta. In fondo all’editor deve comparire “Tutto pronto”.</li>
 <li>Su ogni dispositivo, anche dell’assistente, apra Impostazioni, sezione “Avvisi”, e prema “Attiva su questo dispositivo”. Su iPhone e iPad va fatto dall’app installata nella schermata Home.</li></ol>
-<p>Per fermarlo, in Apps Script esegua la funzione <code>ferma</code>.</p>
+<p>Per fermarlo, in Apps Script esegua la funzione <code>ferma</code>. Quando Squilla segnala una versione nuova dello script, sostituisca sia lo script sia il manifest, salvi ed esegua di nuovo <code>avvia</code>.</p>
+<h2>10. Raccogliere i verbali di Meet</h2>
+<ol><li>Attivi <a href="https://console.cloud.google.com/apis/library/meet.googleapis.com">Google Meet REST API</a> nel progetto “squilla”.</li>
+<li>In riunione prema “Prendi appunti con Gemini”, oppure lo renda automatico nelle impostazioni di Google Calendar. È una funzione di Workspace e non dipende dal passaggio seguente.</li></ol>
+<h2 id="gemini">11. Attivare Gemini in Squilla (facoltativo)</h2>
+<p>Serve per compilare una pratica da un testo, abbozzare le mail e rileggere i verbali. È un servizio a pagamento di Google, separato da Workspace. La spesa dipende dall’uso; Squilla si ferma comunque a 100 richieste al giorno.</p>
+<ol><li>Apra <a href="https://aistudio.google.com/api-keys">Google AI Studio</a> con l’account di chi decide e crei una chiave scegliendo il progetto “squilla”.</li>
+<li>Accanto al progetto prema “Set up billing” e completi il pagamento. Nella pagina “Spend” imposti un tetto mensile.</li>
+<li>In Apps Script apra il progetto Campanaro, l’ingranaggio, “Proprietà script”. Aggiunga una proprietà di nome <code>GEMINI_KEY</code> e come valore la chiave. Salvi ed esegua di nuovo <code>avvia</code>.</li></ol>
+<p>La chiave vale come una password: non va incollata in Squilla, nelle mail o su GitHub.</p>
 <h2>Se qualcosa non va</h2>
 <ul><li><strong>“Dominio non autorizzato”</strong>: manca il passaggio 2, secondo punto.</li><li><strong>Le regole non permettono di leggere</strong>: manca la pubblicazione delle regole, oppure un indirizzo è scritto in modo diverso.</li><li><strong>L’agenda non è condivisa</strong>: manca il passaggio 6.</li><li><strong>Google non ha concesso l’accesso</strong>: manca una delle tre API del passaggio 5, o un permesso è stato deselezionato durante l’accesso.</li><li><strong>Accesso alla posta bloccato dall’amministratore</strong>: nella console di amministrazione, in Sicurezza, Controlli API, vanno autorizzate le app interne o l’app Squilla.</li><li><strong>Il campanaro risulta fermo</strong>: in Apps Script, sezione “Esecuzioni”, si legge l’ultimo errore. Il più comune è il numero di progetto mancante nelle impostazioni dello script.</li></ul>
 <h2>Quando l’assistente cambia</h2>

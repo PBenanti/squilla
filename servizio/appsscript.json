@@ -9,6 +9,8 @@
     "https://www.googleapis.com/auth/datastore",
     "https://www.googleapis.com/auth/firebase.messaging",
     "https://www.googleapis.com/auth/calendar.events.readonly",
-    "https://www.googleapis.com/auth/gmail.metadata"
+    "https://www.googleapis.com/auth/gmail.metadata",
+    "https://www.googleapis.com/auth/meetings.space.readonly",
+    "https://www.googleapis.com/auth/drive.meet.readonly"
   ]
 }

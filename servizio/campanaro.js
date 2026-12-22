@@ -28,13 +28,15 @@ function ogniMinuto() {
     prova('promemoria', () => promemoria_(p));
     prova('briefing', () => briefing_(p, imp));
     if (ora - Number(p.getProperty('postaAl') || 0) > 5 * 60e3 - 5e3) { p.setProperty('postaAl', String(ora)); prova('posta', posta_); }
+    if (ora - Number(p.getProperty('verbaliAl') || 0) > 15 * 60e3 - 5e3) { p.setProperty('verbaliAl', String(ora)); prova('verbali', verbali_); }
+    prova('gemini', () => gemini_(p));
     if (errori.length || ora - Number(p.getProperty('battitoAl') || 0) > 10 * 60e3) { p.setProperty('battitoAl', String(ora)); prova('battito', () => battito_(errori.join(' | ').slice(0, 400))); }
   } finally { chiave.releaseLock(); }
 }
-function battito_(errore) { salva_('servizio', 'stato', { battito: new Date().toISOString(), versione: CONFIG.versione, errore }); }
+function battito_(errore) { salva_('servizio', 'stato', { battito: new Date().toISOString(), versione: CONFIG.versione, errore, gemini: !!chiaveGemini_() }); }
 
 /* ---------- Google ---------- */
-function chiama_(url, metodo, corpo) {
+function chiama_(url, metodo, corpo, testoSemplice) {
   const r = UrlFetchApp.fetch(url, {
     method: metodo || 'get', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
     ...(corpo ? { contentType: 'application/json', payload: JSON.stringify(corpo) } : {}),
@@ -44,7 +46,7 @@ function chiama_(url, metodo, corpo) {
     let m = t.slice(0, 200); try { const j = JSON.parse(t); m = (j.error || j[0].error).message; } catch (e) { /* testo semplice */ }
     const err = new Error(`${stato} ${m}`); err.stato = stato; throw err;
   }
-  return t ? JSON.parse(t) : null;
+  return testoSemplice ? t : t ? JSON.parse(t) : null;
 }
 const BASE_ = `projects/${CONFIG.progetto}/databases/(default)/documents`, FS_ = 'https://firestore.googleapis.com/v1/' + BASE_;
 function a_(v) {
@@ -158,6 +160,8 @@ function briefing_(p, imp) {
     const forti = b.righe.filter((r) => r.attenzione).length;
     avvisa_(ruolo, { titolo: 'Il briefing di oggi', corpo: b.sintesi + (forti ? ` ${forti === 1 ? 'Un punto' : forti + ' punti'} da guardare.` : ''), vai: '#/oggi' });
   });
+  const passate = cerca_('richieste', [['creatoIl', 'LESS_THAN', new Date(Date.now() - 3 * 864e5).toISOString()]]);
+  if (passate.length) scrivi_(passate.map((v) => ({ delete: `${BASE_}/richieste/${v.id}` })));
   const vecchi = cerca_('briefing', [['data', 'LESS_THAN', piuGiorni(oggi, -7)]]);
   if (vecchi.length) scrivi_(vecchi.map((v) => ({ delete: `${BASE_}/briefing/${v.id}` })));
 }
@@ -189,5 +193,81 @@ function posta_() {
     }
     scrivi_(w);
   });
+}
+
+/* ---------- verbali di Meet: li vede solo chi decide, finché non li condivide ---------- */
+function verbali_() {
+  const M = 'https://meet.googleapis.com/v2/', D = 'https://www.googleapis.com/drive/v3/files/', da = new Date(Date.now() - 48 * 36e5).toISOString();
+  const riunioni = chiama_(`${M}conferenceRecords?pageSize=50&filter=${encodeURIComponent(`end_time>="${da}"`)}`).conferenceRecords || [];
+  riunioni.filter((r) => r.endTime).forEach((r) => {
+    (chiama_(`${M}${r.name}/smartNotes`).smartNotes || []).filter((n) => n.state === 'FILE_GENERATED' && n.docsDestination && n.docsDestination.document).forEach((n) => {
+      const id = n.docsDestination.document;
+      if (leggiDoc_('verbali', id)) return;
+      let nome, testo;
+      try {
+        nome = chiama_(`${D}${id}?fields=name&supportsAllDrives=true`).name;
+        testo = chiama_(`${D}${id}/export?mimeType=${encodeURIComponent('text/markdown')}`, 'get', null, true);
+      } catch (e) { if (e.stato === 403 || e.stato === 404) return; throw e; }
+      const inizio = new Date(r.startTime), evento = eventoDi_(id, inizio), titolo = evento && evento.summary ? evento.summary : titoloVerbale(nome);
+      const pratica = evento && evento.extendedProperties && evento.extendedProperties.private && evento.extendedProperties.private.squilla;
+      const passi = passiDa(testo, CONFIG.nomi);
+      try {
+        scrivi_([scrittura_('verbali', id, { titolo, data: iso(inizio), fine: r.endTime, url: n.docsDestination.exportUri || `https://docs.google.com/document/d/${id}`, praticaId: pratica || '', testo: testo.slice(0, 60000), passi, stato: 'nuovo', condiviso: false, ...firmato_(true) }, true)]);
+      } catch (e) { if (e.stato === 409) return; throw e; }
+      avvisa_('titolare', { titolo: 'Verbale pronto', corpo: `${titolo}${passi.length ? `: ${passi.length === 1 ? 'un’azione proposta' : passi.length + ' azioni proposte'}` : ''}`, vai: `#/verbale/${id}` });
+    });
+  });
+}
+function eventoDi_(idDoc, inizio) {
+  const t = (n) => encodeURIComponent(new Date(+inizio + n * 36e5).toISOString());
+  const l = chiama_(`https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&maxResults=50&timeMin=${t(-2)}&timeMax=${t(2)}`).items || [];
+  return l.find((e) => (e.attachments || []).some((a) => a.fileId === idDoc));
+}
+
+/* ---------- Gemini: facoltativo, si attiva con la proprietà dello script GEMINI_KEY ---------- */
+function chiaveGemini_() { return PropertiesService.getScriptProperties().getProperty('GEMINI_KEY'); }
+function gemini_(p) {
+  const l = cerca_('richieste', [['stato', 'EQUAL', 'attesa']], null, 5);
+  l.forEach((r) => {
+    let esito;
+    try { esito = { stato: 'fatta', esito: controlla(r.tipo, chiediGemini_(p, r.tipo, materiale_(r))) }; }
+    catch (e) { console.warn('gemini', e.message); esito = { stato: 'errore', errore: e.message.slice(0, 300) }; }
+    try { scrivi_([{ ...scrittura_('richieste', r.id, { ...esito, testo: '', ...firmato_() }), currentDocument: { exists: true } }]); } catch (e) { if (e.stato !== 404 && e.stato !== 400) throw e; }
+    if (Date.now() - new Date(r.creatoIl) > 9e4) avvisa_(r.di, { titolo: esito.stato === 'fatta' ? 'Gemini ha finito' : 'Gemini non è riuscito', corpo: esito.stato === 'fatta' ? 'Il risultato è da controllare.' : esito.errore, vai: '#/oggi' });
+  });
+}
+/* Lo script vede tutto l'archivio: qui si controlla che chi chiede abbia diritto a ciò che chiede. */
+function materiale_(r) {
+  const d = { nomi: CONFIG.nomi, oggi: adesso_().oggi, testo: r.testo || '' };
+  if (!SCHEMI[r.tipo]) throw new Error('Richiesta sconosciuta');
+  if (r.tipo === 'verbale') {
+    const v = leggiDoc_('verbali', r.verbaleId);
+    if (!v || (r.di !== 'titolare' && !v.condiviso)) throw new Error('Questo verbale non è condiviso');
+    if (!v.testo) throw new Error('Il testo del verbale non è più disponibile');
+    d.testo = v.testo;
+  }
+  if (r.tipo === 'risposta') {
+    const p = r.praticaId ? leggiDoc_('pratiche', r.praticaId) : null, m = cerca_('manuale').filter((x) => !x.archiviata), firma = m.find((x) => x.categoria === 'firma');
+    const campi = ['titolo', 'tipo', 'stato', 'committente', 'contatto', 'luogo', 'inizio', 'fine', 'ora', 'oraFine', 'compenso', 'note', 'postaOggetto'];
+    d.istruzione = r.istruzione; d.pratica = p ? campi.filter((k) => p[k]).map((k) => `${k}: ${p[k]}`).join('\n') : ''; d.firma = firma ? firma.testo : '';
+    d.manuale = m.filter((x) => ['regole', 'risposte', 'viaggi'].includes(x.categoria)).map((x) => `${x.titolo}: ${x.testo}`).join('\n\n').slice(0, 12000);
+  }
+  return d;
+}
+function chiediGemini_(p, tipo, d) {
+  const chiave = chiaveGemini_(), modello = p.getProperty('GEMINI_MODELLO') || 'gemini-3.8-flash', oggi = adesso_().oggi;
+  if (!chiave) throw new Error('Gemini non è attivo: manca la chiave nello script');
+  let uso = JSON.parse(p.getProperty('geminiUsi') || '{}'); if (uso.giorno !== oggi) uso = { giorno: oggi, n: 0 };
+  if (uso.n >= 100) throw new Error('Raggiunto il limite di 100 richieste al giorno');
+  uso.n += 1; p.setProperty('geminiUsi', JSON.stringify(uso));
+  const r = UrlFetchApp.fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modello)}:generateContent`, {
+    method: 'post', muteHttpExceptions: true, contentType: 'application/json', headers: { 'x-goog-api-key': chiave },
+    payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: domanda(tipo, d) }] }], generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMI[tipo] } }),
+  });
+  const stato = r.getResponseCode(); let j = {}; try { j = JSON.parse(r.getContentText()); } catch (e) { /* risposta vuota */ }
+  if (stato !== 200) throw new Error(stato === 429 ? 'Gemini ha raggiunto il limite di richieste: riprovi più tardi' : stato === 402 ? 'Il credito di Gemini è finito: va ricaricato in AI Studio' : stato === 404 ? `Il modello ${modello} non è più disponibile` : `Gemini ha risposto ${stato}: ${j.error ? j.error.message : ''}`);
+  const parti = ((j.candidates || [])[0] || {}).content, t = parti && (parti.parts || []).filter((x) => x.text && !x.thought).map((x) => x.text).join('');
+  if (!t) throw new Error('Gemini non ha dato una risposta');
+  try { return JSON.parse(t); } catch (e) { throw new Error('La risposta di Gemini non è leggibile'); }
 }
 /*LIBRERIE*/

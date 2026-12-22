@@ -232,6 +232,17 @@ service cloud.firestore {
     match /briefing/{id} {
       allow read: if membro() && vecchio().per == ruolo();
     }
+    // I verbali li deposita il campanaro. L'assistente vede solo quelli condivisi.
+    match /verbali/{id} {
+      allow read: if titolare() || (assistente() && vecchio().condiviso == true);
+      allow update: if titolare() || (assistente() && vecchio().condiviso == true && nuovo().condiviso == true);
+      allow delete: if titolare();
+    }
+    // Richieste a Gemini: ciascuno vede le proprie.
+    match /richieste/{id} {
+      allow read, delete: if membro() && vecchio().di == ruolo();
+      allow create: if membro() && nuovo().di == ruolo() && nuovo().stato == 'attesa';
+    }
     match /servizio/{id} {
       allow read: if membro();
       allow create, update: if titolare() && id == 'impostazioni';
