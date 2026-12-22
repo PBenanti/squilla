@@ -3,7 +3,7 @@ import * as D from './dominio.js';
 import { ArchivioProva, ArchivioCondiviso, RACCOLTE, SERVIZIO, NUOVE, nuovoId } from './archivio.js';
 import { Google, AMBITI, AMBITI_POSTA, ETICHETTA, DaRicollegare } from './google.js';
 import * as M from './posta.js';
-import { preparaCampanaro, manifesto, VIVO, SCRIPT } from './campanaro.js';
+import { preparaCampanaro, manifesto, VIVO, SCRIPT, indirizzoScript } from './campanaro.js';
 import { regole } from './regole.js';
 import * as V from './viaggi.js';
 import { bilancio, anniCon, SENZA_GIORNATE } from './bilancio.js';
@@ -460,6 +460,8 @@ function vCampanaro() {
     <li>Salvi, scelga la funzione <code>avvia</code>, prema “Run” e conceda i permessi.</li></ol>`;
   const conGemini = h`<details><summary>Assistenza ai testi: ${s?.gemini ? motore() : 'non attiva'}</summary><p>Compila una pratica da un testo, abbozza le mail, rilegge i verbali. Serve una chiave a pagamento di Claude o di Gemini, che resta nello script e non passa da Squilla: <a href="configurazione.html#gemini" target="_blank" rel="noopener">come attivarla</a>.</p></details>`;
   return h`<section class="carta"><h2>Campanaro</h2><p>${vivo ? `Al lavoro: ultimo segnale ${momento(s.battito)}.` : s?.battito ? `Fermo: ultimo segnale ${momento(s.battito)}.` : 'Non ancora installato.'} Manda gli avvisi ad app chiusa, controlla la posta, raccoglie i verbali di Meet e prepara il briefing.</p>
+    ${cond && mio && s?.battito ? h`<div class="riga"><a class="b" href="${indirizzoScript(i.scriptUrl) || 'https://script.google.com/home'}" target="_blank" rel="noopener">${icona('external-link')}${indirizzoScript(i.scriptUrl) ? 'Apri lo script' : 'Apri Apps Script'}</a></div>
+      ${S.regoleVecchie ? '' : h`<details><summary>${indirizzoScript(i.scriptUrl) ? 'Cambia l’indirizzo dello script' : 'Aprire direttamente il Campanaro'}</summary><p>In Apps Script apra il progetto Campanaro, copi l’indirizzo dalla barra del browser e lo incolli qui. Basta una volta, per tutti i dispositivi.</p><form data-invio="script"><label>Indirizzo dello script<input type="url" name="scriptUrl" id="s-script" data-tieni value="${i.scriptUrl || ''}" placeholder="https://script.google.com/home/projects/…/edit"></label><button class="b">Salva</button></form></details>`}` : ''}
     ${vivo && s.errore ? h`<p class="nota rosso">Ultimo problema: ${s.errore}</p>` : ''}
     ${cond && mio && vivo && s.versione !== SCRIPT ? h`<p>È disponibile una versione nuova dello script: sostituisca in Apps Script sia lo script sia il manifest, salvi ed esegua di nuovo <code>avvia</code>. <button class="b" data-az="copia-campanaro">${icona('copy')}Copia lo script</button> <button class="b" data-az="copia-manifesto">${icona('copy')}Copia il manifest</button></p>` : ''}
     ${cond && mio && !S.regoleVecchie ? (vivo ? h`<details><summary>Come reinstallarlo</summary>${passi}</details>${conGemini}` : passi) : ''}
@@ -1103,6 +1105,11 @@ const INVII = {
   servizio(f, v) {
     if (!!v.silenzioDa !== !!v.silenzioA) return avviso('Per il silenzio servono entrambi gli orari.', { errore: true });
     scrivi([{ in: 'servizio', id: 'impostazioni', dati: { briefingOra: v.briefingOra, briefing: !!v.briefing, fineSettimana: !!v.fineSettimana, silenzioDa: v.silenzioDa, silenzioA: v.silenzioA } }]); avviso('Salvato.');
+  },
+  script(f, v) {
+    const u = indirizzoScript(v.scriptUrl);
+    if (v.scriptUrl && !u) return avviso('Non sembra l’indirizzo di uno script: comincia con “https://script.google.com/” e contiene “/projects/”.', { errore: true });
+    scrivi([{ in: 'servizio', id: 'impostazioni', dati: { scriptUrl: u } }]); avviso(u ? 'Salvato: ora il pulsante apre il Campanaro.' : 'Indirizzo tolto.');
   },
   casella(f, v) { const c = M.leggiCasella(v.casella); if (v.casella && !c) return avviso('Non sembra l’indirizzo di una casella delegata: deve contenere “/d/”.', { errore: true }); mem.scrivi('casella', c || null); avviso('Salvato.'); },
   veloce(f, v) {

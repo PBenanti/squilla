@@ -14,6 +14,13 @@ export async function preparaCampanaro(config, versione) {
   return montaCampanaro({ campanaro, dominio, posta, viaggi, briefing, verbali, gemini }, config, versione);
 }
 export const manifesto = async () => (await fetch('servizio/appsscript.json', { cache: 'no-cache' })).text();
+/* L'indirizzo dello script copiato dal browser, in una delle forme che Google usa. */
+export function indirizzoScript(t) {
+  try {
+    const u = new URL(String(t).trim()), m = u.pathname.match(/\/(?:projects|d)\/([\w-]{20,})(?:\/|$)/);
+    return u.protocol === 'https:' && u.hostname === 'script.google.com' && m ? `https://script.google.com/home/projects/${m[1]}/edit` : '';
+  } catch { return ''; }
+}
 /* Versione dello script: cambia solo quando cambia lo script, così un aggiornamento dell'app non chiede di reinstallarlo. */
 export const SCRIPT = '0.5.0';
 export const VIVO = 25 * 60e3;
