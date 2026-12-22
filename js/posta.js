@@ -41,9 +41,9 @@ function nomeAllegato(n) {
   return `filename="${t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '_')}";\r\n filename*=UTF-8''${pc}`;
 }
 /* `allegati`: { nome, mime, dati }, con i dati già in base64. */
-export function componi({ a, cc, oggetto, testo, msgId, rif, allegati = [] }) {
-  const A = destinatari(a), CC = destinatari(cc || '');
-  if (!A?.length || !CC) throw new Error('Un indirizzo non è valido');
+export function componi({ a, cc, ccn, oggetto, testo, msgId, rif, allegati = [] }) {
+  const A = destinatari(a), CC = destinatari(cc || ''), CCN = destinatari(ccn || '');
+  if (!A?.length || !CC || !CCN) throw new Error('Un indirizzo non è valido');
   const id = (s) => (unaRiga(s).match(/<[^<>\s]+>/g) || []);
   const ultimo = id(msgId).slice(-1), catena = [...id(rif).filter((x) => x !== ultimo[0]).slice(-20), ...ultimo];
   const corpo = ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', aRighe(base64(byte(testo.replace(/\r?\n/g, '\r\n'))))];
@@ -51,7 +51,7 @@ export function componi({ a, cc, oggetto, testo, msgId, rif, allegati = [] }) {
   const parti = allegati.length ? [`Content-Type: multipart/mixed; boundary="${conf}"`, '', `--${conf}`, ...corpo,
     ...allegati.flatMap((x) => [`--${conf}`, `Content-Type: ${/^[\w.+-]+\/[\w.+-]+$/.test(x.mime) ? x.mime : 'application/octet-stream'}`, 'Content-Transfer-Encoding: base64', `Content-Disposition: attachment; ${nomeAllegato(x.nome)}`, '', aRighe(x.dati)]), `--${conf}--`, ''] : corpo;
   return [
-    `To: ${A.join(', ')}`, CC.length && `Cc: ${CC.join(', ')}`, `Subject: ${codifica(oggetto)}`,
+    `To: ${A.join(', ')}`, CC.length && `Cc: ${CC.join(', ')}`, CCN.length && `Bcc: ${CCN.join(', ')}`, `Subject: ${codifica(oggetto)}`,
     ultimo.length && `In-Reply-To: ${ultimo[0]}`, catena.length && `References: ${catena.join('\r\n ')}`,
     'MIME-Version: 1.0', ...parti,
   ].filter((x) => x !== false && x !== 0).join('\r\n');

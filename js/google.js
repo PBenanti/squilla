@@ -11,13 +11,14 @@ const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
 export class DaRicollegare extends Error {}
 
 export class Google {
-  constructor() {
-    try { this.g = JSON.parse(sessionStorage.getItem(MEM)); } catch { this.g = null; }
+  constructor(mem = MEM) {
+    this.mem = mem;
+    try { this.g = JSON.parse(sessionStorage.getItem(mem)); } catch { this.g = null; }
   }
   get pronto() { return !!this.g && this.g.fino > Date.now(); }
   imposta(gettone) {
     this.g = gettone ? { gettone, fino: Date.now() + 55 * 60e3 } : null;
-    try { gettone ? sessionStorage.setItem(MEM, JSON.stringify(this.g)) : sessionStorage.removeItem(MEM); } catch { /* solo memoria */ }
+    try { gettone ? sessionStorage.setItem(this.mem, JSON.stringify(this.g)) : sessionStorage.removeItem(this.mem); } catch { /* solo memoria */ }
   }
   async chiama(url, opz = {}) {
     if (!this.pronto) throw new DaRicollegare();
@@ -31,20 +32,20 @@ export class Google {
     return r.status === 204 ? null : r.json();
   }
 
-  /* ---------- agenda del titolare: l'assistente vi accede con il permesso ricevuto in Google Calendar ---------- */
+  /* ---------- agende: ciascuno legge quella dell'altro con il permesso ricevuto in Google Calendar ---------- */
   async agenda(calendario, daGiorno, giorni) {
     const q = new URLSearchParams({
       timeMin: new Date(daGiorno + 'T00:00').toISOString(), timeMax: new Date(piuGiorni(daGiorno, giorni) + 'T00:00').toISOString(),
       singleEvents: 'true', orderBy: 'startTime', maxResults: '250',
     });
     const r = await this.chiama(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendario)}/events?${q}`);
-    return (r.items || []).filter((e) => e.status !== 'cancelled').map(Google.evento);
+    return (r.items || []).filter((e) => e.status !== 'cancelled').map((e) => ({ ...Google.evento(e), uid: e.iCalUID || '' }));
   }
   static evento(e) {
     const tutto = !!e.start?.date, i = tutto ? null : new Date(e.start.dateTime), f = tutto ? null : new Date(e.end.dateTime);
     const ora = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     return {
-      id: e.id, titolo: e.summary || 'Occupato', luogo: e.location || '', url: e.htmlLink || '', meet: e.hangoutLink || '',
+      id: e.id, di: e.di || '', titolo: e.summary || 'Occupato', luogo: e.location || '', url: e.htmlLink || '', meet: e.hangoutLink || '',
       data: tutto ? e.start.date : iso(i), fine: tutto ? piuGiorni(e.end.date, -1) : iso(f),
       ora: tutto ? '' : ora(i), oraFine: tutto ? '' : ora(f),
       opzione: e.status === 'tentative', pratica: e.extendedProperties?.private?.squilla || '',

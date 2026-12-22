@@ -147,30 +147,42 @@ function promemoria_(p) {
   });
 }
 
-/* ---------- agenda: due mesi, copiati per l'app. A chi assiste gli eventi privati arrivano come “Occupato”. ---------- */
+/* ---------- agende: quella di chi decide e quella di chi assiste, se è condivisa ---------- */
+const calendario_ = (di) => `https://www.googleapis.com/calendar/v3/calendars/${di === 'assistente' ? encodeURIComponent(CONFIG.email.assistente) : 'primary'}/events`;
+function leggiAgende_(da, a) {
+  const q = `singleEvents=true&orderBy=startTime&maxResults=250&timeMin=${encodeURIComponent(daIso(da).toISOString())}&timeMax=${encodeURIComponent(daIso(a).toISOString())}`, visti = new Set(), eventi = []; let manca = false;
+  ['titolare', 'assistente'].forEach((di) => {
+    let l; try { l = chiama_(`${calendario_(di)}?${q}`).items || []; } catch (e) { if (di === 'titolare' || (e.stato !== 404 && e.stato !== 403)) throw e; manca = true; return; }
+    l.filter((e) => e.start && e.end && e.status !== 'cancelled' && !(e.attendees || []).some((x) => x.self && x.responseStatus === 'declined') && !['workingLocation', 'birthday'].includes(e.eventType)).forEach((e) => {
+      const chiave = e.iCalUID ? `${e.iCalUID} ${e.start.dateTime ? new Date(e.start.dateTime).getTime() : e.start.date}` : `${di} ${e.id}`;
+      if ((e.iCalUID || e.id) && visti.has(chiave)) return; /* lo stesso invito in tutte e due */
+      visti.add(chiave); eventi.push({ ...e, di, privato: ['private', 'confidential'].includes(e.visibility) });
+    });
+  });
+  const inizio = (e) => (e.start.dateTime ? new Date(e.start.dateTime).toISOString() : daIso(e.start.date).toISOString());
+  return { eventi: eventi.sort((x, y) => inizio(x).localeCompare(inizio(y))), manca };
+}
+/* Due mesi, copiati per l'app. Gli eventi privati dell'altra persona arrivano come “Occupato”. */
 function copiaAgenda_() {
-  const da = piuGiorni(adesso_().oggi, -1), q = `singleEvents=true&orderBy=startTime&maxResults=250&timeMin=${encodeURIComponent(daIso(da).toISOString())}&timeMax=${encodeURIComponent(daIso(piuGiorni(da, 62)).toISOString())}`;
-  const l = (chiama_(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${q}`).items || []).filter((e) => e.start && e.end && e.status !== 'cancelled' && !(e.attendees || []).some((x) => x.self && x.responseStatus === 'declined') && !['workingLocation', 'birthday'].includes(e.eventType));
+  const da = piuGiorni(adesso_().oggi, -1), { eventi: l, manca } = leggiAgende_(da, piuGiorni(da, 62));
   const breve = (t) => String(t || '').slice(0, 300), quando = (t) => (t.dateTime ? { dateTime: t.dateTime } : { date: t.date || '' });
   ['titolare', 'assistente'].forEach((per) => {
     const eventi = l.map((e) => {
-      const base = { id: e.id || '', status: e.status || '', start: quando(e.start), end: quando(e.end) };
-      if (per === 'assistente' && ['private', 'confidential'].includes(e.visibility)) return { ...base, summary: 'Occupato' };
+      const base = { id: e.id || '', di: e.di, status: e.status || '', start: quando(e.start), end: quando(e.end) };
+      if (e.privato && e.di !== per) return { ...base, summary: 'Occupato' };
       return { ...base, summary: breve(e.summary) || 'Senza titolo', location: breve(e.location), htmlLink: e.htmlLink || '', hangoutLink: e.hangoutLink || '', squilla: (e.extendedProperties && e.extendedProperties.private && e.extendedProperties.private.squilla) || '' };
     });
     const id = `agenda-${per}`, prima = leggiDoc_('briefing', id), testo = JSON.stringify(eventi);
-    if (!prima || prima.eventi !== testo) salva_('briefing', id, { per, tipo: 'agenda', eventi: testo, aggiornatoIl: new Date().toISOString() });
+    if (!prima || prima.eventi !== testo || !!prima.manca !== manca) salva_('briefing', id, { per, tipo: 'agenda', eventi: testo, manca, aggiornatoIl: new Date().toISOString() });
   });
 }
 
 /* ---------- briefing ---------- */
 function agenda_(oggi) {
-  const da = daIso(oggi), a = daIso(piuGiorni(oggi, 1));
-  const r = chiama_(`https://www.googleapis.com/calendar/v3/calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=100&timeMin=${encodeURIComponent(da.toISOString())}&timeMax=${encodeURIComponent(a.toISOString())}`);
   const ora = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-  return (r.items || []).filter((e) => e.status !== 'cancelled' && !(e.attendees || []).some((x) => x.self && x.responseStatus === 'declined') && !['workingLocation', 'birthday'].includes(e.eventType)).map((e) => {
+  return leggiAgende_(oggi, piuGiorni(oggi, 1)).eventi.map((e) => {
     const i = e.start.dateTime && new Date(e.start.dateTime), f = e.end.dateTime && new Date(e.end.dateTime);
-    return { titolo: e.summary || 'Senza titolo', luogo: e.location || '', data: i ? iso(i) : e.start.date, fine: f ? iso(f) : piuGiorni(e.end.date, -1), ora: i ? ora(i) : '', oraFine: f ? ora(f) : '', opzione: e.status === 'tentative', privato: ['private', 'confidential'].includes(e.visibility) };
+    return { titolo: e.summary || 'Senza titolo', luogo: e.location || '', data: i ? iso(i) : e.start.date, fine: f ? iso(f) : piuGiorni(e.end.date, -1), ora: i ? ora(i) : '', oraFine: f ? ora(f) : '', opzione: e.status === 'tentative', privato: e.privato, di: e.di };
   });
 }
 function briefing_(p, imp) {
@@ -180,7 +192,7 @@ function briefing_(p, imp) {
   const eventi = agenda_(oggi), dati = { pratiche: cerca_('pratiche'), decisioni: cerca_('decisioni', [['stato', 'EQUAL', 'attesa']]), attivita: cerca_('attivita'), tappe: cerca_('tappe', [['data', 'GREATER_THAN', piuGiorni(oggi, -1)]]), spese: [...cerca_('spese', [['rimborso', 'EQUAL', 'chiedere']]), ...cerca_('spese', [['rimborso', 'EQUAL', 'chiesto']])] };
   p.setProperty('briefing', oggi);
   ['titolare', 'assistente'].forEach((ruolo) => {
-    const visti = ruolo === 'titolare' ? eventi : eventi.map((e) => (e.privato ? { ...e, titolo: 'Occupato', luogo: '' } : e));
+    const visti = eventi.map((e) => (e.privato && e.di !== ruolo ? { ...e, titolo: 'Occupato', luogo: '' } : e));
     const b = componiBriefing({ oggi, ruolo, eventi: visti, ...dati });
     salva_('briefing', `${oggi}-${ruolo}`, { per: ruolo, data: oggi, sintesi: b.sintesi, righe: b.righe, creatoIl: new Date().toISOString() });
     const forti = b.righe.filter((r) => r.attenzione).length;
@@ -362,23 +374,28 @@ function pezzi_(r) {
   return l.map((x) => x.testo).join('');
 }
 function evento_(r) {
-  const C = 'https://www.googleapis.com/calendar/v3/calendars/primary/events', tappa = r.raccolta === 'tappe';
+  const tappa = r.raccolta === 'tappe';
   if (!tappa && r.raccolta !== 'pratiche') throw new Error('Richiesta sconosciuta');
   const x = leggiDoc_(r.raccolta, r.rif); if (!x) throw new Error('La voce non c’è più');
-  const id = x.eventoId, nome = tappa ? titoloTappa(x) : x.titolo, pratica = tappa ? x.praticaId : r.rif; let c = null;
+  /* Un evento nuovo va nell'agenda di chi lo aggiunge; quelli già segnati restano dove sono. */
+  const id = x.eventoId, di = id ? x.eventoDi || 'titolare' : r.di === 'assistente' ? 'assistente' : 'titolare', C = calendario_(di), nome = tappa ? titoloTappa(x) : x.titolo, pratica = tappa ? x.praticaId : r.rif; let c = null;
   if (id) {
     try { c = chiama_(`${C}/${encodeURIComponent(id)}`); if (c.status === 'cancelled') c = null; } catch (e) { if (e.stato !== 404 && e.stato !== 410) throw e; }
-    if (c && r.di !== 'titolare' && ['private', 'confidential'].includes(c.visibility)) throw new Error('Questo evento è privato: lo può cambiare solo chi decide');
+    if (c && r.di !== di && ['private', 'confidential'].includes(c.visibility)) throw new Error(`Questo evento è privato: lo può cambiare solo ${CONFIG.nomi[di]}`);
   }
   if (r.azione === 'togli') {
     if (c) chiama_(`${C}/${encodeURIComponent(id)}`, 'delete');
-    scrivi_([scrittura_(r.raccolta, r.rif, { eventoId: '', ...(tappa ? {} : { eventoUrl: '', eventoOpzione: false }), ...firmato_() }), voce_('ha tolto dall’agenda', nome, pratica, r.di)]);
+    scrivi_([scrittura_(r.raccolta, r.rif, { eventoId: '', eventoDi: '', ...(tappa ? {} : { eventoUrl: '', eventoOpzione: false }), ...firmato_() }), voce_('ha tolto dall’agenda', nome, pratica, r.di)]);
     copiaAgenda_(); return `Tolto dall’agenda: ${nome}.`;
   }
   let dato; try { dato = JSON.parse(r.corpo); } catch (e) { throw new Error('L’evento non è leggibile'); }
   const corpo = {}; ['summary', 'location', 'description', 'status', 'start', 'end', 'extendedProperties'].forEach((k) => { if (dato[k] !== undefined) corpo[k] = dato[k]; });
-  const e = c ? chiama_(`${C}/${encodeURIComponent(id)}`, 'patch', corpo) : chiama_(C, 'post', corpo);
-  scrivi_([scrittura_(r.raccolta, r.rif, { eventoId: e.id, ...(tappa ? {} : { eventoUrl: e.htmlLink || '', eventoOpzione: !!r.opzione }), ...firmato_() }), voce_(r.opzione ? 'ha segnato un’opzione in agenda' : c ? 'ha aggiornato l’agenda' : 'ha messo in agenda', nome, pratica, r.di)]);
+  let e; try { e = c ? chiama_(`${C}/${encodeURIComponent(id)}`, 'patch', corpo) : chiama_(C, 'post', corpo); }
+  catch (y) {
+    if (di === 'assistente' && (y.stato === 403 || y.stato === 404)) throw new Error(`Non posso scrivere nell’agenda di ${CONFIG.email.assistente}: in Google Calendar va condivisa con ${CONFIG.email.titolare}, con il permesso di apportare modifiche agli eventi`);
+    throw y;
+  }
+  scrivi_([scrittura_(r.raccolta, r.rif, { eventoId: e.id, eventoDi: di, ...(tappa ? {} : { eventoUrl: e.htmlLink || '', eventoOpzione: !!r.opzione }), ...firmato_() }), voce_(r.opzione ? 'ha segnato un’opzione in agenda' : c ? 'ha aggiornato l’agenda' : 'ha messo in agenda', nome, pratica, r.di)]);
   copiaAgenda_(); return `${r.opzione ? 'Opzione segnata in agenda' : 'Agenda aggiornata'}: ${nome}.`;
 }
 /* Le cartelle nascono nel Drive di chi decide, dentro “Squilla, pratiche”, e si condividono con chi assiste. */
