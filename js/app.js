@@ -3,11 +3,11 @@ import * as D from './dominio.js';
 import { ArchivioProva, ArchivioCondiviso, RACCOLTE, SERVIZIO, nuovoId } from './archivio.js';
 import { Google, AMBITI, AMBITI_POSTA, ETICHETTA, DaRicollegare } from './google.js';
 import * as M from './posta.js';
-import { preparaCampanaro, manifesto, VIVO } from './campanaro.js';
+import { preparaCampanaro, manifesto, VIVO, SCRIPT } from './campanaro.js';
+import { VERSIONE, piuNuova, pubblicata } from './versione.js';
 import { manualeIniziale, geminiFinto } from './esempi.js';
 import { SIMBOLI } from './simboli.js';
 
-export const VERSIONE = '0.4.2';
 const $ = (s, r = document) => r.querySelector(s);
 const RADICE = $('#app'), FIN = $('#finestra');
 
@@ -111,6 +111,46 @@ function segnaContatore() {
   document.title = n ? `(${n}) Squilla` : 'Squilla';
   const f = $('#favicon'); if (f && !f.dataset.fisso) f.href = n ? 'icons/favicon-notifica-32.png' : 'icons/favicon-32.png';
   try { n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.(); } catch { /* non supportato */ }
+}
+
+/* ---------- aggiornamenti: si confronta la versione in uso con quella pubblicata ---------- */
+const aggiorna = { nuova: '', esito: '', quando: null };
+async function controllaVersione(aMano) {
+  if (self.SQUILLA_PROVA || !location.protocol.startsWith('http')) return;
+  try {
+    const v = await pubblicata();
+    aggiorna.nuova = piuNuova(v, VERSIONE) ? v : ''; aggiorna.esito = 'ok'; aggiorna.quando = new Date().toISOString();
+  } catch { aggiorna.esito = 'ignoto'; }
+  striscione(aMano); disegna();
+  if (aMano && !aggiorna.nuova) avviso(aggiorna.esito === 'ok' ? `Squilla è aggiornata: versione ${VERSIONE}.` : 'Non riesco a controllare: serve la connessione.', { errore: aggiorna.esito !== 'ok' });
+}
+let rimandata = '';
+function striscione(aMano) {
+  const c = $('#aggiorna'), v = aggiorna.nuova;
+  if (aMano) rimandata = '';
+  if (!v || rimandata === v) { c.hidden = true; return; }
+  if (!c.hidden && c.dataset.v === v) return;
+  c.dataset.v = v; c.hidden = false;
+  c.innerHTML = h`<span>È disponibile Squilla ${v}. Ricarichi per usarla.</span><button type="button" data-ricarica>Ricarica</button><button type="button" class="nudo" data-dopo aria-label="Più tardi">${icona('x')}</button>`;
+}
+async function ricarica() {
+  if (S.inPartenza.size) return avviso('Una mail sta per partire: ricarichi fra qualche secondo.');
+  try { await (await navigator.serviceWorker?.getRegistration())?.update(); } catch { /* si ricarica comunque */ }
+  location.reload();
+}
+$('#aggiorna').addEventListener('click', (e) => {
+  if (e.target.closest('[data-ricarica]')) ricarica();
+  else if (e.target.closest('[data-dopo]')) { rimandata = aggiorna.nuova; striscione(); }
+});
+function vVersione() {
+  if (self.SQUILLA_PROVA) return h`<p>Squilla ${VERSIONE}.</p>`;
+  const ora = aggiorna.quando ? ` Ultimo controllo: ${momento(aggiorna.quando)}.` : '';
+  return h`<p>${aggiorna.nuova ? h`<b>È disponibile la versione ${aggiorna.nuova}.</b> Questo dispositivo usa la ${VERSIONE}.` : aggiorna.esito === 'ok' ? `Squilla ${VERSIONE}, aggiornata.${ora}` : aggiorna.esito === 'ignoto' ? `Squilla ${VERSIONE}. Non riesco a controllare se ci sono aggiornamenti.${ora}` : `Squilla ${VERSIONE}.`}</p>
+    <div class="riga">${aggiorna.nuova ? h`<button class="b primo" data-az="ricarica">Ricarica</button>` : h`<button class="b" data-az="controlla-versione">Controlla aggiornamenti</button>`}</div>`;
+}
+function dettoAggiornata() {
+  const prima = mem.leggi('versione'); mem.scrivi('versione', VERSIONE);
+  if (prima && piuNuova(VERSIONE, prima)) avviso(`Squilla è stata aggiornata alla versione ${VERSIONE}.`);
 }
 
 /* ---------- avvio ---------- */
@@ -365,7 +405,7 @@ function quadro() {
   const corpo = { oggi: vOggi, decisioni: vDecisioni, pratiche: vPratiche, pratica: vPratica, attivita: vAttivita, verbali: vVerbali, verbale: vVerbale, manuale: vManuale, registro: vRegistro, impostazioni: vImpostazioni }[S.pagina]();
   RADICE.innerHTML = h`<div class="telaio">
     <nav class="lato" aria-label="Sezioni"><a class="marchio" href="#/oggi"><img src="${self.SQUILLA_ICONE?.[n ? 'accesa' : 'spenta'] || (n ? 'icons/icona-notifica.svg' : 'icons/icona.svg')}" alt=""><span>Squilla</span></a>${voci(PAGINE)}
-      <div class="chi">${icona('user')}<span>${nome(S.ruolo)}</span></div></nav>
+      <div class="chi">${icona('user')}<span>${nome(S.ruolo)}${self.SQUILLA_PROVA ? '' : h`<small>${aggiorna.nuova ? h`<button class="testo" data-az="ricarica">Aggiorna alla ${aggiorna.nuova}</button>` : `Versione ${VERSIONE}${aggiorna.esito === 'ok' ? ', aggiornata' : ''}`}</small>`}</span></div></nav>
     <div class="colonna">
       ${S.modo === 'prova' ? h`<div class="prova"><span>Dati inventati. Lei è: <b>${nome(S.ruolo)}</b></span><button class="testo" data-az="cambia-ruolo">Passa a ${nome(altro())}</button>${self.SQUILLA_PROVA ? '' : h`<button class="testo" data-az="fine-prova">Esci dalla prova</button>`}</div>` : ''}
       <main>${corpo}</main>
@@ -411,7 +451,7 @@ function vCampanaro() {
   const conGemini = h`<details><summary>Assistenza ai testi: ${s?.gemini ? motore() : 'non attiva'}</summary><p>Compila una pratica da un testo, abbozza le mail, rilegge i verbali. Serve una chiave a pagamento di Claude o di Gemini, che resta nello script e non passa da Squilla: <a href="configurazione.html#gemini" target="_blank" rel="noopener">come attivarla</a>.</p></details>`;
   return h`<section class="carta"><h2>Campanaro</h2><p>${vivo ? `Al lavoro: ultimo segnale ${momento(s.battito)}.` : s?.battito ? `Fermo: ultimo segnale ${momento(s.battito)}.` : 'Non ancora installato.'} Manda gli avvisi ad app chiusa, controlla la posta, raccoglie i verbali di Meet e prepara il briefing.</p>
     ${vivo && s.errore ? h`<p class="nota rosso">Ultimo problema: ${s.errore}</p>` : ''}
-    ${cond && mio && vivo && s.versione !== VERSIONE ? h`<p>È disponibile una versione nuova dello script: sostituisca in Apps Script sia lo script sia il manifest, salvi ed esegua di nuovo <code>avvia</code>. <button class="b" data-az="copia-campanaro">${icona('copy')}Copia lo script</button> <button class="b" data-az="copia-manifesto">${icona('copy')}Copia il manifest</button></p>` : ''}
+    ${cond && mio && vivo && s.versione !== SCRIPT ? h`<p>È disponibile una versione nuova dello script: sostituisca in Apps Script sia lo script sia il manifest, salvi ed esegua di nuovo <code>avvia</code>. <button class="b" data-az="copia-campanaro">${icona('copy')}Copia lo script</button> <button class="b" data-az="copia-manifesto">${icona('copy')}Copia il manifest</button></p>` : ''}
     ${cond && mio && !S.regoleVecchie ? (vivo ? h`<details><summary>Come reinstallarlo</summary>${passi}</details>${conGemini}` : passi) : ''}
     ${mio && !S.regoleVecchie ? h`<form data-invio="servizio"><div class="due"><label>Briefing alle<input type="time" name="briefingOra" id="s-ora" data-tieni value="${i.briefingOra || '07:00'}" required></label><span></span></div>
       <label class="interruttore"><input type="checkbox" name="briefing" ${new Html(i.briefing === false ? '' : 'checked')}>Prepara il briefing</label>
@@ -673,7 +713,7 @@ function vImpostazioni() {
     <div class="riga">${self.SQUILLA_PROVA ? '' : mem.leggi('push') && notifiche === 'granted' ? h`<button class="b" data-az="ferma-push">Disattiva qui</button>` : h`<button class="b" data-az="notifiche">${icona('bell')}Attiva su questo dispositivo</button>`}<button class="b" data-az="prova-suono">Ascolta la squilla</button><label class="interruttore"><input type="checkbox" data-cambia="suono" ${new Html(mem.leggi('suono') === false ? '' : 'checked')}>Suono</label></div></section>
   <section class="carta"><h2>Aspetto</h2><div class="scelte" role="group" aria-label="Tema">${[['auto', 'Come il dispositivo'], ['chiaro', 'Chiaro'], ['scuro', 'Scuro']].map(([k, t]) => h`<button data-az="tema" data-v="${k}" aria-pressed="${String(tema === k)}">${t}</button>`)}</div></section>
   ${S.ruolo === 'titolare' ? h`<section class="carta"><h2>Copia di sicurezza</h2><p>Scarica un file con tutti i dati, comprese le note riservate.</p><div class="riga">${self.SQUILLA_PROVA ? '' : h`<button class="b" data-az="esporta">${icona('download')}Scarica i dati</button>`}${cond ? '' : h`<button class="b" data-az="azzera">Rimetti i dati di esempio</button>`}</div></section>` : ''}
-  <section class="carta"><h2>Informazioni</h2><p>Squilla ${VERSIONE}. © 2026 Paolo Benanti. Uso non commerciale secondo la licenza PolyForm Noncommercial 1.0.0. Per la licenza: <a href="mailto:info@paolobenanti.com">info@paolobenanti.com</a>.</p><p class="nota">L’icona e la schermata d’avvio sono una stilizzazione del disegno di Michelangelo per la piazza del Campidoglio.</p>${self.SQUILLA_PROVA ? '' : h`<p><a href="guida.html" target="_blank" rel="noopener">Guida all’uso</a></p>`}</section></div>`;
+  <section class="carta"><h2>Informazioni</h2>${vVersione()}<p>© 2026 Paolo Benanti. Uso non commerciale secondo la licenza PolyForm Noncommercial 1.0.0. Per la licenza: <a href="mailto:info@paolobenanti.com">info@paolobenanti.com</a>.</p><p class="nota">L’icona e la schermata d’avvio sono una stilizzazione del disegno di Michelangelo per la piazza del Campidoglio.</p>${self.SQUILLA_PROVA ? '' : h`<p><a href="guida.html" target="_blank" rel="noopener">Guida all’uso</a></p>`}</section></div>`;
 }
 
 /* ---------- finestre ---------- */
@@ -792,6 +832,7 @@ async function copia(t, detto) {
 
 /* ---------- azioni ---------- */
 const AZIONI = {
+  ricarica() { ricarica(); }, 'controlla-versione'() { controllaVersione(true); },
   prova() { mem.scrivi('modo', 'prova'); entraProva(); },
   'fine-prova'() { mem.scrivi('modo', config ? 'condiviso' : null); location.hash = ''; location.reload(); },
   'cambia-ruolo'() { S.ruolo = archivio.ruolo = altro(); S.filtroAttivita = 'tutte'; mem.scrivi('ruoloProva', S.ruolo); segui(); },
@@ -859,7 +900,7 @@ const AZIONI = {
   tema(b) { mem.scrivi('tema', b.dataset.v); document.documentElement.dataset.tema = b.dataset.v; disegna(); },
   notifiche: attivaPush, 'ferma-push': fermaPush, ricarica() { location.reload(); },
   'briefing-letto'() { mem.scrivi('briefingLetto', oggi()); disegna(); },
-  async 'copia-campanaro'() { try { copia(await preparaCampanaro(config, VERSIONE), 'Script copiato.'); } catch { avviso('Lo script non si scarica: controlli la connessione.', { errore: true }); } },
+  async 'copia-campanaro'() { try { copia(await preparaCampanaro(config, SCRIPT), 'Script copiato.'); } catch { avviso('Lo script non si scarica: controlli la connessione.', { errore: true }); } },
   async 'copia-manifesto'() { try { copia(await manifesto(), 'Manifest copiato.'); } catch { avviso('Il manifest non si scarica: controlli la connessione.', { errore: true }); } },
   'prova-suono'() { const p = mem.leggi('suono'); mem.scrivi('suono', true); suona(); mem.scrivi('suono', p); },
   'copia-regole'() { copia(D.regole(config.titolare.email, config.assistente.email), 'Regole copiate.'); },
@@ -930,6 +971,9 @@ document.addEventListener('input', (e) => { if (e.target.dataset.digita === 'cer
 document.addEventListener('keydown', (e) => {
   if (e.key.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey && S.ruolo && !FIN.open && !e.target.closest('input,textarea,select')) { e.preventDefault(); finestraNuova(); }
 });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) controllaVersione(); });
+setInterval(() => { if (!document.hidden) controllaVersione(); }, 15 * 60e3);
+dettoAggiornata(); controllaVersione();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.ruolo) { if (ultimoGiorno !== oggi()) ultimoGiorno = oggi(); caricaAgenda(); } });
 setInterval(() => { if (S.ruolo && (ultimoGiorno !== oggi() || !document.hidden)) { ultimoGiorno = oggi(); caricaAgenda(); } }, 5 * 60e3);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !self.SQUILLA_PROVA) navigator.serviceWorker.register('sw.js').catch(() => {});
