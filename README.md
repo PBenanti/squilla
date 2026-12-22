@@ -10,7 +10,7 @@ La squilla è la campanella che chiama a raccolta.
 
 [Guida all’uso](https://pbenanti.github.io/squilla/guida.html) · [Prima configurazione](https://pbenanti.github.io/squilla/configurazione.html)
 
-App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si può provare con dati inventati, senza account. Versione 0.4.2.
+App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si può provare con dati inventati, senza account. Versione 0.4.3.
 
 ## Funzioni
 
@@ -47,6 +47,7 @@ Nessuna compilazione: il repository si pubblica così com’è.
 | `js/verbali.js` | Lettura degli appunti di Meet |
 | `js/gemini.js` | Domande a Claude o Gemini e controllo delle risposte |
 | `js/campanaro.js` | Prepara lo script con la configurazione |
+| `js/versione.js`, `versione.json` | Versione in uso e versione pubblicata: vanno cambiate insieme |
 | `js/esempi.js` | Dati inventati per la prova |
 | `servizio/` | Il campanaro e il suo manifest |
 | `attrezzi/` | Generatori delle icone e delle librerie incluse |

@@ -14,4 +14,6 @@ export async function preparaCampanaro(config, versione) {
   return montaCampanaro({ campanaro, dominio, posta, briefing, verbali, gemini }, config, versione);
 }
 export const manifesto = async () => (await fetch('servizio/appsscript.json', { cache: 'no-cache' })).text();
+/* Versione dello script: cambia solo quando cambia lo script, così un aggiornamento dell'app non chiede di reinstallarlo. */
+export const SCRIPT = '0.4.2';
 export const VIVO = 25 * 60e3;

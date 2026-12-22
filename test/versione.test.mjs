@@ -1,0 +1,19 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync as f } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { VERSIONE, piuNuova } from '../js/versione.js';
+import { montaCampanaro, SCRIPT } from '../js/campanaro.js';
+const leggi = (u) => f(new URL('../' + u, import.meta.url), 'utf8');
+test('Il numero di versione è lo stesso ovunque', () => {
+  assert.equal(JSON.parse(leggi('versione.json')).versione, VERSIONE); assert.equal(JSON.parse(leggi('package.json')).version, VERSIONE); assert.ok(leggi('README.md').includes(`Versione ${VERSIONE}.`));
+});
+test('Confronto fra versioni', () => {
+  assert.ok(piuNuova('0.4.10', '0.4.9')); assert.ok(piuNuova('1.0.0', '0.9.9')); assert.ok(!piuNuova('0.4.3', '0.4.3')); assert.ok(!piuNuova('0.4.2', '0.4.3')); assert.ok(!piuNuova('boh', '0.4.3'));
+});
+/* Se fallisce, lo script del campanaro è cambiato: aggiornare SCRIPT in js/campanaro.js e l'impronta qui sotto. */
+test('Lo script cambia solo insieme al suo numero', () => {
+  const c = { firebase: { projectId: 'p' }, titolare: { nome: 'A', email: 'a@x.it' }, assistente: { nome: 'B', email: 'b@x.it' } };
+  const s = montaCampanaro({ campanaro: leggi('servizio/campanaro.js'), dominio: leggi('js/dominio.js'), posta: leggi('js/posta.js'), briefing: leggi('js/briefing.js'), verbali: leggi('js/verbali.js'), gemini: leggi('js/gemini.js') }, c, SCRIPT) + leggi('servizio/appsscript.json');
+  assert.equal(`${SCRIPT} ${createHash('sha256').update(s).digest('hex').slice(0, 16)}`, '0.4.2 6a2b772ac2ca37af');
+});
