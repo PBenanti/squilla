@@ -10,7 +10,7 @@ La squilla è la campanella che chiama a raccolta.
 
 [Guida all’uso](https://pbenanti.github.io/squilla/guida.html) · [Prima configurazione](https://pbenanti.github.io/squilla/configurazione.html)
 
-App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si può provare con dati inventati, senza account. Versione 0.5.0.
+App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si può provare con dati inventati, senza account. Versione 0.5.1.
 
 ## Funzioni
 
