@@ -11,7 +11,7 @@ export const TIPI = {
 };
 export const CATEGORIE = {
   regole: 'Regole d’agenda', viaggi: 'Viaggi', biografie: 'Biografie',
-  risposte: 'Risposte modello', liste: 'Liste tipo', altro: 'Altro',
+  risposte: 'Risposte modello', firma: 'Firma', liste: 'Liste tipo', altro: 'Altro',
 };
 export const RICORRENZE = { '': 'Una volta sola', giorno: 'Ogni giorno', settimana: 'Ogni settimana', mese: 'Ogni mese' };
 export const ALTRO = { titolare: 'assistente', assistente: 'titolare' };

@@ -3,29 +3,33 @@
 <body><main class="pagina"><header><img src="icons/icona.svg" alt=""><h1>Prima configurazione di Squilla</h1></header>
 <p>Si fa una volta sola, dal computer, con l’account che amministra il dominio. Il piano gratuito di Firebase è sufficiente per questa versione. I nomi dei menu possono cambiare leggermente.</p>
 <h2>1. Creare il progetto</h2>
-<ol><li>Apra <a href="https://console.firebase.google.com">console.firebase.google.com</a> e crei un progetto chiamato “squilla”. Google Analytics non serve.</li>
-<li>Se viene chiesta un’organizzazione o una risorsa padre, scelga il suo dominio: da questo dipende la possibilità di dichiarare l’app interna.</li></ol>
+<ol><li>Apra <a href="https://console.cloud.google.com/projectcreate">la creazione progetto di Google Cloud</a>, scriva “squilla” come nome e scelga il suo dominio come organizzazione: da questo dipende la possibilità di dichiarare l’app interna.</li>
+<li>Apra <a href="https://console.firebase.google.com">console.firebase.google.com</a>, scelga di creare un progetto e, in fondo alla pagina, “Add Firebase to Google Cloud project”. Selezioni “squilla”. Google Analytics non serve.</li></ol>
 <h2>2. Attivare l’accesso</h2>
-<ol><li>In Authentication, scheda “Metodo di accesso”, attivi Google e indichi il suo indirizzo come email di assistenza.</li>
-<li>Nella scheda “Impostazioni”, alla voce “Domini autorizzati”, aggiunga il dominio dove è pubblicata Squilla, per esempio <code>pbenanti.github.io</code>, senza la parte dopo la barra.</li></ol>
+<ol><li>In Security, Authentication, scheda “Sign-in method”, attivi Google e indichi il suo indirizzo come email di assistenza.</li>
+<li>Nella scheda “Settings”, alla voce “Authorized domains”, aggiunga il dominio dove è pubblicata Squilla, per esempio <code>pbenanti.github.io</code>, senza la parte dopo la barra.</li></ol>
 <h2>3. Creare l’archivio</h2>
-<ol><li>In Firestore Database crei un database in modalità di produzione.</li><li>Come località scelga una regione europea, per esempio <code>eur3</code>. Non si potrà cambiare in seguito.</li></ol>
+<ol><li>In Databases &amp; Storage, Firestore, crei un database in edizione Standard e “Production mode”. Se compare “Database already exists”, è già stato creato: chiuda e ricarichi la pagina.</li><li>Come località scelga una regione europea, per esempio <code>eur3</code>. Non si potrà cambiare in seguito.</li></ol>
 <h2>4. Registrare l’app web</h2>
-<ol><li>Nelle impostazioni del progetto, sezione “Le tue app”, aggiunga un’app Web. Firebase Hosting non serve.</li><li>Copi il blocco che comincia con <code>const firebaseConfig</code>.</li></ol>
+<ol><li>Nella pagina del progetto prema “Add app” e scelga il simbolo Web <code>&lt;/&gt;</code>. Firebase Hosting non serve. Alla scelta fra npm e script, va bene script.</li><li>Copi il blocco che comincia con <code>const firebaseConfig</code>.</li></ol>
 <h2>5. Limitare l’app al dominio e attivare agenda e Drive</h2>
-<ol><li>Apra <a href="https://console.cloud.google.com">console.cloud.google.com</a> sullo stesso progetto.</li>
-<li>In “Google Auth Platform”, pagina “Pubblico”, imposti il tipo di utente su “Interno”.</li>
-<li>In “API e servizi”, “Libreria”, attivi <strong>Google Calendar API</strong> e <strong>Google Drive API</strong>.</li></ol>
+<ol><li>Apra <a href="https://console.cloud.google.com">console.cloud.google.com</a> e controlli in alto che sia selezionato “squilla”.</li>
+<li>In “Google Auth Platform”, pagina “Audience”, il tipo di utente dev’essere “Internal”.</li>
+<li>In “API e servizi”, “Libreria”, attivi <strong>Google Calendar API</strong>, <strong>Google Drive API</strong> e <strong>Gmail API</strong>.</li></ol>
 <h2>6. Condividere l’agenda</h2>
 <p>In Google Calendar, dal computer, apra le impostazioni della sua agenda e la condivida con l’account dell’assistente scegliendo il permesso di modifica che mostra gli eventi privati soltanto come “occupato”.</p>
 <h2>7. Collegare Squilla</h2>
 <ol><li>Apra Squilla, scelga “Prima configurazione”, incolli il blocco copiato e scriva i due indirizzi.</li>
-<li>Squilla prepara le regole dell’archivio. Le copi in Firestore, scheda “Regole”, al posto del testo presente, e prema “Pubblica”.</li>
+<li>Squilla prepara le regole dell’archivio. Le copi in Firestore, scheda “Rules”, al posto del testo presente, e prema “Publish”.</li>
 <li>Acceda con il suo account e conceda i permessi richiesti.</li>
 <li>In Impostazioni copi il codice di collegamento e lo mandi all’assistente, che lo userà sul proprio dispositivo.</li>
 <li>Dall’account dell’assistente apra Impostazioni e prema “Verifica la protezione”: i due tentativi vietati devono risultare respinti.</li></ol>
+<h2>8. Collegare la posta</h2>
+<ol><li>In Gmail, dal computer, apra Impostazioni, “Account”, “Concedi l’accesso al tuo account” e aggiunga l’assistente. Se la voce manca, va attivata la delega nella console di amministrazione, in App, Google Workspace, Gmail, Impostazioni utente.</li>
+<li>In Squilla, dall’account di chi decide, prema “Collega la posta” e conceda i nuovi permessi. Squilla crea da sola l’etichetta “Squilla”.</li>
+<li>L’assistente apre la casella delegata, copia l’indirizzo della pagina e lo incolla in Impostazioni, sezione “Posta”.</li></ol>
 <h2>Se qualcosa non va</h2>
-<ul><li><strong>“Dominio non autorizzato”</strong>: manca il passaggio 2, secondo punto.</li><li><strong>Le regole non permettono di leggere</strong>: manca la pubblicazione delle regole, oppure un indirizzo è scritto in modo diverso.</li><li><strong>L’agenda non è condivisa</strong>: manca il passaggio 6.</li><li><strong>Google non ha concesso l’accesso</strong>: manca una delle due API del passaggio 5, o un permesso è stato deselezionato durante l’accesso.</li></ul>
+<ul><li><strong>“Dominio non autorizzato”</strong>: manca il passaggio 2, secondo punto.</li><li><strong>Le regole non permettono di leggere</strong>: manca la pubblicazione delle regole, oppure un indirizzo è scritto in modo diverso.</li><li><strong>L’agenda non è condivisa</strong>: manca il passaggio 6.</li><li><strong>Google non ha concesso l’accesso</strong>: manca una delle tre API del passaggio 5, o un permesso è stato deselezionato durante l’accesso.</li><li><strong>Accesso alla posta bloccato dall’amministratore</strong>: nella console di amministrazione, in Sicurezza, Controlli API, vanno autorizzate le app interne o l’app Squilla.</li></ul>
 <h2>Quando l’assistente cambia</h2>
 <p>Tolga l’account dalle regole pubblicate in Firestore, poi revochi la condivisione dell’agenda, la delega di Gmail e l’accesso alle cartelle. Le cartelle create dall’assistente appartengono al suo account: prima di chiuderlo ne trasferisca la proprietà.</p>
 <p><a href="./">Torna a Squilla</a></p></main></body></html>

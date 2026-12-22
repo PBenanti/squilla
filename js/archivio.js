@@ -31,6 +31,7 @@ export class ArchivioProva {
       const r = (this.dati[o.in] ||= {});
       if (o.via) { delete r[o.id]; continue; }
       const id = o.id || nuovoId(), c = r[id];
+      if (o.sostituisci) { r[id] = { ...senzaVuoti(o.dati), aggiornatoIl: ora, aggiornatoDa: this.ruolo }; continue; }
       r[id] = { ...(c || { creatoIl: ora, creatoDa: this.ruolo }), ...senzaVuoti(o.dati), aggiornatoIl: ora, aggiornatoDa: this.ruolo };
     }
     if (voce) this.dati.registro[nuovoId()] = { ...voce, chi: this.ruolo, quando: ora };
@@ -84,12 +85,15 @@ export class ArchivioCondiviso {
     for (const o of ops) {
       const id = o.id || nuovoId(), r = f.doc(this.db, o.in, id);
       if (o.via) { b.delete(r); continue; }
+      if (o.sostituisci) { b.set(r, { ...senzaVuoti(o.dati), aggiornatoIl: ora, aggiornatoDa: this.ruolo }); continue; }
       const nuovo = !this.noti[o.in]?.has(id) && !o.esiste;
       b.set(r, { ...(nuovo ? { creatoIl: ora, creatoDa: this.ruolo } : {}), ...senzaVuoti(o.dati), aggiornatoIl: ora, aggiornatoDa: this.ruolo }, { merge: true });
     }
     if (voce) b.set(f.doc(this.db, 'registro', nuovoId()), { ...voce, chi: this.ruolo, quando: f.serverTimestamp() });
     return b.commit();
   }
+  /* Chiede al server, non alla copia locale: evita che due dispositivi aprano due volte la stessa pratica. */
+  async esiste(raccolta, id) { return (await this.fb.getDocFromServer(this.fb.doc(this.db, raccolta, id))).exists(); }
   /* Prova dal vivo delle regole: da account assistente questi due tentativi devono fallire. */
   async verificaProtezione() {
     const f = this.fb, negato = (p) => p.then(() => false, (e) => e.code === 'permission-denied');
