@@ -88,3 +88,6 @@ test('briefing: le righe', () => {
   assert.deepEqual(b.righe.map((r) => r.testo), ['Solo 20 minuti fra A e B, in luoghi diversi.', 'Da decidere entro oggi: Trento.', 'In ritardo: T.', 'Domani: Lezione alle 15:00. Resta una cosa da fare.']);
   assert.equal(componiBriefing({ oggi: '2026-12-23', ruolo: 'assistente', eventi: [], decisioni: [], attivita: [], pratiche: [] }).sintesi, 'Nessun impegno in agenda.');
 });
+test('lo script usa solo la sintassi accettata dall’editor di Apps Script', () => {
+  assert.ok(!/\|\|=|&&=|\?\?=|\d_\d|^\s*(?:import|export)\s|\bawait\s/m.test(codice.replace(/\/\*[\s\S]*?\*\//g, '')));
+});
