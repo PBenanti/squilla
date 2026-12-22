@@ -77,6 +77,8 @@ section{margin-bottom:2rem}.stretta{max-width:46rem}.quieto{color:var(--quieto)}
 .lettera{padding:1rem 1.1rem;border:1px solid var(--linea);border-radius:10px;display:grid;gap:.75rem;max-height:22rem;overflow-y:auto;overflow-wrap:anywhere}
 
 .briefing{background:var(--blu);color:var(--crema);border-radius:16px;padding:1.1rem 1.4rem 1.4rem}.briefing header{display:flex;justify-content:space-between;align-items:center}.briefing h2{margin:0;color:var(--bronzo)}.briefing .nudo{color:var(--bronzo);margin-right:-.6rem}.briefing ul{display:grid;gap:.5rem;margin-top:.9rem}.briefing li{display:grid;grid-template-columns:1.1rem 1fr}.briefing li::before{content:'';width:8px;height:9px;border-radius:50%;margin-top:.5em;background:var(--bronzo);opacity:.55}.briefing .forte::before{background:var(--oro);opacity:1}.briefing a{color:inherit}
+.proposte{display:grid;gap:1rem;width:100%}.proposte li{display:grid;grid-template-columns:28px minmax(0,1fr);align-items:start}.proposte>li>input{width:20px;height:20px;margin:12px 0 0;accent-color:var(--primo)}.proposte .due{margin-top:.4rem}.carta form{width:100%}.carta form>label{width:100%}
+.appunti{background:var(--carta);border-radius:14px;padding:1.25rem;overflow-wrap:anywhere}
 .passi{list-style:decimal;padding-left:1.3rem;display:grid;gap:.7rem}code{font:.9em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 
 .strumenti{display:flex;flex-wrap:wrap;gap:.9rem;justify-content:space-between;margin-bottom:1.5rem}

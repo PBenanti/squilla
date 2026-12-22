@@ -4,10 +4,10 @@ import { ArchivioProva, ArchivioCondiviso, RACCOLTE, SERVIZIO, nuovoId } from '.
 import { Google, AMBITI, AMBITI_POSTA, ETICHETTA, DaRicollegare } from './google.js';
 import * as M from './posta.js';
 import { preparaCampanaro, manifesto, VIVO } from './campanaro.js';
-import { manualeIniziale } from './esempi.js';
+import { manualeIniziale, geminiFinto } from './esempi.js';
 import { SIMBOLI } from './simboli.js';
 
-export const VERSIONE = '0.3.0';
+export const VERSIONE = '0.4.0';
 const $ = (s, r = document) => r.querySelector(s);
 const RADICE = $('#app'), FIN = $('#finestra');
 
@@ -97,6 +97,8 @@ function novita(raccolta, prima, dopo) {
       if (!v) n.push([`Nuova richiesta dalla posta: ${x.titolo}`, `#/pratica/${x.id}`]);
       else if (x.postaNuova && x.postaNuova !== v.postaNuova) n.push([`Nuova mail: ${x.titolo}`, `#/pratica/${x.id}`]);
     }
+    if (raccolta === 'verbali' && !v && x.stato === 'nuovo') n.push([io === 'titolare' ? `Verbale pronto: ${x.titolo}` : `${chi} ha condiviso un verbale: ${x.titolo}`, `#/verbale/${x.id}`]);
+    if (raccolta === 'richieste' && v?.stato === 'attesa' && x.stato !== 'attesa') n.push([x.stato === 'fatta' ? 'Gemini ha finito: il risultato è da controllare' : `Gemini non è riuscito: ${x.errore}`, x.tipo === 'verbale' ? `#/verbale/${x.verbaleId}` : '#/oggi']);
     if (raccolta === 'commenti' && !v) n.push([`${chi} ha scritto: ${x.testo.slice(0, 80)}`, `#/pratica/${x.praticaId}`]);
   }
   if (n.length > 2) squillo(plurale(n.length, 'novità', 'novità') + ` da ${chi}`, '#/oggi'); else n.forEach((a) => squillo(...a));
@@ -339,12 +341,12 @@ const mostraRegole = () => h`<h1>Regole dell’archivio</h1>
   <div class="riga"><button class="b primo" data-az="copia-regole">Copia le regole</button><button class="b" data-az="prosegui">Fatto, vado all’accesso</button></div>`;
 
 /* ---------- navigazione ---------- */
-const PAGINE = [['oggi', 'Oggi', 'sun'], ['decisioni', 'Decisioni', 'bell'], ['pratiche', 'Pratiche', 'folder-open'], ['attivita', 'Attività', 'list-checks'], ['manuale', 'Manuale', 'book-open'], ['registro', 'Registro', 'history'], ['impostazioni', 'Impostazioni', 'settings']];
+const PAGINE = [['oggi', 'Oggi', 'sun'], ['decisioni', 'Decisioni', 'bell'], ['pratiche', 'Pratiche', 'folder-open'], ['attivita', 'Attività', 'list-checks'], ['verbali', 'Verbali', 'message-circle'], ['manuale', 'Manuale', 'book-open'], ['registro', 'Registro', 'history'], ['impostazioni', 'Impostazioni', 'settings']];
 function naviga() {
   if (!S.ruolo) return;
   const [p, id] = location.hash.replace(/^#\//, '').split('/');
   if (p === 'nuova') { history.replaceState(null, '', '#/oggi'); S.pagina = 'oggi'; disegna(); return finestraNuova(); }
-  const nuova = p === 'pratica' || PAGINE.some((x) => x[0] === p) ? p : 'oggi';
+  const nuova = p === 'pratica' || p === 'verbale' || PAGINE.some((x) => x[0] === p) ? p : 'oggi';
   const cambia = nuova !== S.pagina || id !== S.id;
   S.pagina = nuova; S.id = id || '';
   disegna(); if (cambia) scrollTo(0, 0);
@@ -356,11 +358,11 @@ function disegna() { if (!inCoda) { inCoda = true; queueMicrotask(() => { inCoda
 function quadro() {
   const campi = new Map(), attivo = document.activeElement?.id;
   let sel = null;
-  RADICE.querySelectorAll('main [id]').forEach((c) => { if (c.dataset.tieni !== undefined && c.value !== c.defaultValue) campi.set(c.id, c.value); });
+  RADICE.querySelectorAll('main [id]').forEach((c) => { if (c.dataset.tieni === undefined) return; if (c.type === 'checkbox') { if (c.checked !== c.defaultChecked) campi.set(c.id, c.checked); } else if (c.tagName === 'SELECT' ? ![...c.options].find((o) => o.defaultSelected)?.selected : c.value !== c.defaultValue) campi.set(c.id, c.value); });
   if (attivo && RADICE.contains(document.activeElement)) { try { sel = [document.activeElement.selectionStart, document.activeElement.selectionEnd]; } catch { /* campo senza selezione */ } }
   const n = daVedere().length, u = mieUrgenti().length;
-  const voci = (l) => l.map(([k, t, i]) => h`<a href="#/${k}" ${new Html((S.pagina === k || (S.pagina === 'pratica' && k === 'pratiche')) ? 'aria-current="page"' : '')}>${icona(i)}<span>${t}</span>${k === 'decisioni' && n ? h`<b class="conta">${n}</b>` : k === 'attivita' && u ? h`<b class="conta quieta">${u}</b>` : ''}</a>`);
-  const corpo = { oggi: vOggi, decisioni: vDecisioni, pratiche: vPratiche, pratica: vPratica, attivita: vAttivita, manuale: vManuale, registro: vRegistro, impostazioni: vImpostazioni }[S.pagina]();
+  const voci = (l) => l.map(([k, t, i]) => h`<a href="#/${k}" ${new Html((S.pagina === k || (S.pagina === 'pratica' && k === 'pratiche') || (S.pagina === 'verbale' && k === 'verbali')) ? 'aria-current="page"' : '')}>${icona(i)}<span>${t}</span>${k === 'decisioni' && n ? h`<b class="conta">${n}</b>` : k === 'attivita' && u ? h`<b class="conta quieta">${u}</b>` : ''}</a>`);
+  const corpo = { oggi: vOggi, decisioni: vDecisioni, pratiche: vPratiche, pratica: vPratica, attivita: vAttivita, verbali: vVerbali, verbale: vVerbale, manuale: vManuale, registro: vRegistro, impostazioni: vImpostazioni }[S.pagina]();
   RADICE.innerHTML = h`<div class="telaio">
     <nav class="lato" aria-label="Sezioni"><a class="marchio" href="#/oggi"><img src="${self.SQUILLA_ICONE?.[n ? 'accesa' : 'spenta'] || (n ? 'icons/icona-notifica.svg' : 'icons/icona.svg')}" alt=""><span>Squilla</span></a>${voci(PAGINE)}
       <div class="chi">${icona('user')}<span>${nome(S.ruolo)}</span></div></nav>
@@ -369,9 +371,9 @@ function quadro() {
       <main>${corpo}</main>
     </div>
     <button class="nuova" data-az="nuova" aria-label="Nuova voce" title="Nuova voce (tasto N)">${icona('plus')}</button>
-    <nav class="fondo" aria-label="Sezioni">${voci(PAGINE.slice(0, 4))}<button data-az="altro" ${new Html(['manuale', 'registro', 'impostazioni'].includes(S.pagina) ? 'aria-current="page"' : '')}>${icona('menu')}<span>Altro</span></button></nav>
+    <nav class="fondo" aria-label="Sezioni">${voci(PAGINE.slice(0, 4))}<button data-az="altro" ${new Html(['verbali', 'verbale', 'manuale', 'registro', 'impostazioni'].includes(S.pagina) ? 'aria-current="page"' : '')}>${icona('menu')}<span>Altro</span></button></nav>
   </div>`;
-  campi.forEach((v, id) => { const c = document.getElementById(id); if (c) c.value = v; });
+  campi.forEach((v, id) => { const c = document.getElementById(id); if (c) typeof v === 'boolean' ? (c.checked = v) : (c.value = v); });
   const f = attivo && document.getElementById(attivo);
   if (f && f !== document.activeElement && !FIN.open) { f.focus({ preventScroll: true }); if (sel?.[0] != null) try { f.setSelectionRange(...sel); } catch { /* idem */ } }
   segnaContatore();
@@ -406,10 +408,11 @@ function vCampanaro() {
     <li>Nell’editor sostituisca tutto il contenuto di <code>Codice.gs</code> (o <code>Code.gs</code>) con lo script. <button class="b" data-az="copia-campanaro">${icona('copy')}Copia lo script</button></li>
     <li>Sostituisca il contenuto di <code>appsscript.json</code> con il manifest. <button class="b" data-az="copia-manifesto">${icona('copy')}Copia il manifest</button></li>
     <li>Salvi, scelga la funzione <code>avvia</code>, prema “Esegui” e conceda i permessi.</li></ol>`;
-  return h`<section class="carta"><h2>Campanaro</h2><p>${vivo ? `Al lavoro: ultimo segnale ${momento(s.battito)}.` : s?.battito ? `Fermo: ultimo segnale ${momento(s.battito)}.` : 'Non ancora installato.'} Manda gli avvisi ad app chiusa, controlla la posta ogni cinque minuti e prepara il briefing.</p>
+  const conGemini = h`<details><summary>Gemini: ${s?.gemini ? 'attivo' : 'non attivo'}</summary><p>Compila una pratica da un testo, abbozza le mail, rilegge i verbali. Serve una chiave a pagamento, che resta nello script e non passa da Squilla: <a href="configurazione.html#gemini" target="_blank" rel="noopener">come attivarlo</a>.</p></details>`;
+  return h`<section class="carta"><h2>Campanaro</h2><p>${vivo ? `Al lavoro: ultimo segnale ${momento(s.battito)}.` : s?.battito ? `Fermo: ultimo segnale ${momento(s.battito)}.` : 'Non ancora installato.'} Manda gli avvisi ad app chiusa, controlla la posta, raccoglie i verbali di Meet e prepara il briefing.</p>
     ${vivo && s.errore ? h`<p class="nota rosso">Ultimo problema: ${s.errore}</p>` : ''}
-    ${cond && mio && vivo && s.versione !== VERSIONE ? h`<p>È disponibile una versione nuova dello script: la copi al posto della precedente in Apps Script e salvi. <button class="b" data-az="copia-campanaro">${icona('copy')}Copia lo script</button></p>` : ''}
-    ${cond && mio && !S.regoleVecchie ? (vivo ? h`<details><summary>Come reinstallarlo</summary>${passi}</details>` : passi) : ''}
+    ${cond && mio && vivo && s.versione !== VERSIONE ? h`<p>È disponibile una versione nuova dello script: sostituisca in Apps Script sia lo script sia il manifest, salvi ed esegua di nuovo <code>avvia</code>. <button class="b" data-az="copia-campanaro">${icona('copy')}Copia lo script</button> <button class="b" data-az="copia-manifesto">${icona('copy')}Copia il manifest</button></p>` : ''}
+    ${cond && mio && !S.regoleVecchie ? (vivo ? h`<details><summary>Come reinstallarlo</summary>${passi}</details>${conGemini}` : passi) : ''}
     ${mio && !S.regoleVecchie ? h`<form data-invio="servizio"><div class="due"><label>Briefing alle<input type="time" name="briefingOra" id="s-ora" data-tieni value="${i.briefingOra || '07:00'}" required></label><span></span></div>
       <label class="interruttore"><input type="checkbox" name="briefing" ${new Html(i.briefing === false ? '' : 'checked')}>Prepara il briefing</label>
       <label class="interruttore"><input type="checkbox" name="fineSettimana" ${new Html(i.fineSettimana ? 'checked' : '')}>Anche sabato e domenica</label>
@@ -421,7 +424,7 @@ function vOggi() {
   const ricevute = S.ruolo === 'assistente' ? vivi('pratiche').filter((p) => p.stato === 'ricevuto') : [];
   const ora = new Date().getHours();
   return h`${testa(D.dataLunga(g)[0].toUpperCase() + D.dataLunga(g).slice(1), `${ora < 13 ? 'Buongiorno' : ora < 18 ? 'Buon pomeriggio' : 'Buonasera'}, ${nome(S.ruolo)}.`)}
-  ${vBriefing(g)}
+  ${vBriefing(g)}${vRichieste()}
   <form class="veloce" data-invio="veloce"><label class="muto" for="veloce">Nuova attività in una riga</label>${icona('plus')}
     <input id="veloce" name="riga" data-tieni autocomplete="off" placeholder="Chiamare la redazione domani alle 15 ${S.ruolo === 'titolare' ? '@assistente' : '@prof'}"><button class="b primo">Aggiungi</button></form>
   ${S.modo === 'condiviso' && S.ruolo === 'titolare' && google.pronto && (!postaAttiva() || S.errorePosta) && mem.leggi('posta') !== false ? h`<div class="striscia"><span>${S.errorePosta || 'Squilla può aprire una pratica dalle mail con l’etichetta “Squilla”.'}</span><span class="riga"><button class="b" data-az="collega-posta">${S.errorePosta ? 'Riprova' : 'Collega la posta'}</button>${S.errorePosta ? '' : h`<button class="testo" data-az="posta-no">Non ora</button>`}</span></div>` : ''}
@@ -430,6 +433,7 @@ function vOggi() {
     <div>
       <section><h2>${S.ruolo === 'titolare' ? 'Attendono una risposta' : 'Risposte ricevute'}</h2>${n.length ? n.slice(0, 3).map(cartaDecisione) : h`<p class="quieto">${S.ruolo === 'titolare' ? 'Nessuna decisione in sospeso.' : 'Nessuna risposta nuova.'}</p>`}
         ${n.length > 3 ? h`<p><a href="#/decisioni">Vedi tutte (${n.length})</a></p>` : ''}</section>
+      ${verbaliNuovi().length ? h`<section><h2>Verbali da guardare</h2><ul class="elenco">${verbaliNuovi().map(rigaVerbale)}</ul></section>` : ''}
       ${ricevute.length ? h`<section><h2>Richieste da istruire</h2><ul class="elenco">${ricevute.map(rigaPratica)}</ul></section>` : ''}
       <section><h2>Da fare entro oggi</h2>${att.length ? h`<ul class="attivita">${att.map(rigaAttivita)}</ul>` : h`<p class="quieto">Niente in scadenza.</p>`}</section>
     </div>
@@ -513,7 +517,7 @@ function vPratica() {
   if (!p) return S.pronte.has('pratiche') ? vuoto('Questa pratica non esiste più.', h`<a class="b" href="#/pratiche">Torna alle pratiche</a>`) : h`<p class="quieto">Carico…</p>`;
   const g = oggi(), dec = vivi('decisioni').filter((d) => d.praticaId === p.id), att = vivi('attivita').filter((a) => a.praticaId === p.id);
   const file = vivi('file').filter((f) => f.praticaId === p.id), com = (S.dati.commenti || []).filter((c) => c.praticaId === p.id).sort((a, b) => a.creatoIl.localeCompare(b.creatoIl));
-  const stesso = p.inizio ? giornata(p.inizio).filter((e) => e.pratica !== p.id) : [];
+  const stesso = p.inizio ? giornata(p.inizio).filter((e) => e.pratica !== p.id) : [], verb = vivi('verbali').filter((x) => x.praticaId === p.id);
   const pre = ['ricevuto', 'valutazione'].includes(p.stato), posta = S.modo === 'condiviso' ? url(M.linkGmail(p, S.ruolo, config.titolare.email, mem.leggi('casella'))) : url(p.postaUrl);
   const quando = p.inizio ? `${D.dataLunga(p.inizio)}${p.fine && p.fine !== p.inizio ? ' – ' + D.dataLunga(p.fine) : ''}${p.ora ? `, ore ${p.ora}${p.oraFine ? '–' + p.oraFine : ''}` : ''}` : '';
   const dato = (i, t, v) => (v ? h`<div><dt>${icona(i)}${t}</dt><dd>${v}</dd></div>` : '');
@@ -528,7 +532,7 @@ function vPratica() {
         ${stesso.length ? h`<p class="contesto">Stesso giorno: ${stesso.map((e) => (e.ora ? e.ora + ' ' : '') + e.titolo).join('; ')}</p>` : ''}
         ${p.note ? h`<p>${righe(p.note)}</p>` : ''}
         <div class="riga">${posta ? h`<a class="b" href="${posta}" target="_blank" rel="noopener">${icona('mail')}Apri la mail</a>` : p.postaThread && S.ruolo === 'assistente' && S.modo === 'condiviso' ? h`<a class="b" href="#/impostazioni">${icona('mail')}Indichi la casella delegata</a>` : ''}
-        <button class="b" data-az="nuova-risposta" data-id="${p.id}">${icona('pencil')}${p.postaThread ? 'Prepara una risposta' : 'Prepara una mail'}</button>
+        <button class="b" data-az="nuova-risposta" data-id="${p.id}">${icona('pencil')}${p.postaThread ? 'Prepara una risposta' : 'Prepara una mail'}</button>${geminiAttivo() ? h`<button class="b" data-az="gemini-risposta" data-id="${p.id}">${icona('pencil')}Bozza con Gemini</button>` : ''}
         ${p.inizio ? (p.eventoId ? h`<button class="b" data-az="aggiorna-evento" data-id="${p.id}">${icona('calendar-days')}Aggiorna in agenda</button>` : p.stato !== 'rifiutato' ? h`<button class="b" data-az="crea-evento" data-id="${p.id}">${icona('calendar-days')}${pre ? 'Segna un’opzione in agenda' : 'Metti in agenda'}</button>` : '') : ''}
         ${url(p.eventoUrl) ? h`<a class="b" href="${url(p.eventoUrl)}" target="_blank" rel="noopener">${icona('external-link')}Apri l’evento</a>` : ''}</div></section>
       <section><h2>Decisioni</h2>${dec.map(cartaDecisione)}<button class="b" data-az="nuova-decisione" data-id="${p.id}">${icona('bell')}${S.ruolo === 'assistente' ? 'Chiedi una decisione' : 'Aggiungi una questione'}</button></section>
@@ -538,6 +542,7 @@ function vPratica() {
     <div>
       <section><h2>File</h2><ul class="file">${url(p.cartellaUrl) ? h`<li><a href="${url(p.cartellaUrl)}" target="_blank" rel="noopener">${icona('folder-open')}Cartella in Drive</a></li>` : ''}${file.map((f) => h`<li><a href="${url(f.url) || '#'}" target="_blank" rel="noopener">${icona('link')}${f.nome}</a><button class="nudo" data-az="archivia" data-r="file" data-id="${f.id}" aria-label="Togli ${f.nome}">${icona('x')}</button></li>`)}</ul>
         <div class="riga">${p.cartellaId ? h`<label class="b">${icona('upload')}Carica<input type="file" class="muto" multiple data-cambia="carica" data-id="${p.id}"></label>` : h`<button class="b" data-az="crea-cartella" data-id="${p.id}">${icona('folder-open')}Crea la cartella</button>`}<button class="b" data-az="nuovo-link" data-id="${p.id}">${icona('link')}Aggiungi un collegamento</button></div></section>
+      ${verb.length ? h`<section><h2>Verbali</h2><ul class="elenco">${verb.map(rigaVerbale)}</ul></section>` : ''}
       <section><h2>Scambi</h2><ol class="scambi">${com.map((c) => h`<li class="${c.creatoDa === S.ruolo ? 'mio' : ''}"><small>${nome(c.creatoDa)}, ${momento(c.creatoIl)}</small><p>${righe(c.testo)}</p></li>`)}</ol>
         <form data-invio="commento" data-id="${p.id}"><label class="muto" for="c-${p.id}">Scrivi</label><textarea id="c-${p.id}" name="testo" data-tieni rows="2" required placeholder="Scrivi a ${nome(altro())}"></textarea><button class="b">Invia</button></form></section>
       ${S.ruolo === 'titolare' ? h`<section class="riservata"><h2>${icona('lock')}Solo mie</h2><form data-invio="riservata" data-id="${p.id}"><label class="muto" for="r-${p.id}">Nota riservata</label><textarea id="r-${p.id}" name="testo" data-tieni rows="3" placeholder="${nome('assistente')} non vede questa nota">${trova('riservate', p.id)?.testo || ''}</textarea><button class="b">Salva la nota</button></form></section>` : ''}
@@ -562,6 +567,55 @@ function cambiaStato(id, stato) {
   const create = ops.filter((o) => o.in === 'attivita'), n = aperteDi(p).length;
   if (create.length) avviso(`Aggiunte ${plurale(create.length, 'attività', 'attività')} dalla lista tipo.`);
   else if (stato === 'concluso' && n) avviso(`Pratica conclusa, con ${plurale(n, 'cosa ancora aperta', 'cose ancora aperte')}.`);
+}
+
+/* ---------- verbali di Meet ---------- */
+const geminiAttivo = () => !!stato()?.gemini && campanaroVivo();
+const verbaliNuovi = () => vivi('verbali').filter((v) => v.stato === 'nuovo').sort((a, b) => b.data.localeCompare(a.data));
+const rigaVerbale = (v) => h`<li><a class="scheda" href="#/verbale/${v.id}"><strong>${v.titolo}</strong><span>${D.dataBreve(v.data, oggi())}${v.stato === 'nuovo' && v.passi?.length ? `, ${plurale(v.passi.length, 'azione proposta', 'azioni proposte')}` : ''}</span>${S.ruolo === 'titolare' ? h`<small>${v.condiviso ? `Condiviso con ${nome('assistente')}` : 'Lo vede solo lei'}</small>` : ''}</a></li>`;
+function vVerbali() {
+  const v = vivi('verbali').sort((a, b) => b.data.localeCompare(a.data)), n = v.filter((x) => x.stato === 'nuovo'), f = v.filter((x) => x.stato !== 'nuovo');
+  return h`${testa('Verbali', S.ruolo === 'titolare' ? 'Gli appunti che Gemini prende nelle riunioni di Meet. Restano riservati finché non li condivide.' : `Gli appunti delle riunioni che ${nome('titolare')} ha condiviso.`)}
+  ${n.length ? h`<h2>Da guardare</h2><ul class="elenco griglia">${n.map(rigaVerbale)}</ul>` : ''}${f.length ? h`<h2>Già visti</h2><ul class="elenco griglia">${f.map(rigaVerbale)}</ul>` : ''}
+  ${v.length ? '' : vuoto(S.ruolo === 'titolare' ? 'Ancora nessun verbale. Arrivano da soli quando in Meet si attiva “Prendi appunti per me”.' : 'Nessun verbale condiviso.')}`;
+}
+function vVerbale() {
+  const v = trova('verbali', S.id), mio = S.ruolo === 'titolare';
+  if (!v) return S.pronte.has('verbali') ? vuoto('Questo verbale non è disponibile.', h`<a class="b" href="#/verbali">Torna ai verbali</a>`) : h`<p class="quieto">Carico…</p>`;
+  const r = (S.dati.richieste || []).filter((x) => x.tipo === 'verbale' && x.verbaleId === v.id).sort((a, b) => b.creatoIl.localeCompare(a.creatoIl))[0];
+  const passi = r?.stato === 'fatta' ? r.esito.passi : v.passi || [], k = r?.stato === 'fatta' ? r.id : v.id;
+  return h`<p class="ritorno"><a href="#/verbali">${icona('arrow-left')}Verbali</a></p>
+  ${testa(v.titolo, D.dataLunga(v.data), h`${url(v.url) ? h`<a class="b" href="${url(v.url)}" target="_blank" rel="noopener">${icona('external-link')}Apri in Drive</a>` : ''}${mio ? h`<button class="b" data-az="condividi-verbale" data-id="${v.id}">${v.condiviso ? 'Togli la condivisione' : `Condividi con ${nome('assistente')}`}</button>` : ''}`)}
+  <div class="stretta">${v.stato !== 'nuovo' ? h`<p class="quieto">Verbale già lavorato. Il testo completo resta in Drive.</p>` : h`
+    <section class="carta"><h2>Azioni proposte</h2>
+      ${r?.stato === 'attesa' ? h`<p class="nota">Gemini sta leggendo gli appunti: di solito basta un minuto.</p>` : r?.stato === 'errore' ? h`<p class="nota rosso">${r.errore}</p>` : r?.stato === 'fatta' ? h`<p class="nota">Elenco ricavato da Gemini: lo controlli prima di confermare.</p>` : ''}
+      <form data-invio="verbale" data-id="${v.id}" data-r="${r?.stato === 'fatta' ? r.id : ''}">
+      ${passi.length ? h`<ul class="proposte">${passi.map((x, i) => h`<li><input type="checkbox" name="si${i}" id="k${k}${i}" data-tieni checked aria-label="Crea questa attività"><div><input name="t${i}" id="t${k}${i}" data-tieni value="${x.testo}" aria-label="Attività"><div class="due"><select name="r${i}" id="r${k}${i}" data-tieni aria-label="Responsabile">${opzioni(persone(), x.responsabile)}</select><input type="date" name="d${i}" id="d${k}${i}" data-tieni value="${x.scadenza}" aria-label="Scadenza"></div></div></li>`)}</ul>` : h`<p class="quieto">Negli appunti non ho riconosciuto azioni già elencate.</p>`}
+      <label>Pratica<select name="praticaId" id="p${v.id}" data-tieni>${opzioni(elencoPratiche(), v.praticaId)}</select></label>
+      <div class="riga"><button class="b primo">${passi.length ? 'Crea le attività scelte' : 'Segna come visto'}</button>${passi.length ? h`<button type="button" class="b" data-az="chiudi-verbale" data-id="${v.id}">Chiudi senza creare</button>` : ''}${geminiAttivo() && v.testo && r?.stato !== 'attesa' ? h`<button type="button" class="b" data-az="gemini-verbale" data-id="${v.id}">Rileggi con Gemini</button>` : ''}</div></form></section>
+    ${v.testo ? h`<details open><summary>Gli appunti</summary><div class="appunti">${righe(v.testo.replace(/^#+\s*/gm, '').replace(/\*\*/g, '').replace(/\\([[\]\-.*_])/g, '$1'))}</div></details>` : ''}`}
+    ${mio ? h`<p><button class="testo rosso" data-az="cancella-verbale" data-id="${v.id}">Cancella da Squilla</button></p>` : ''}</div>`;
+}
+function chiudiVerbale(id, scelti, praticaId) {
+  const v = trova('verbali', id), ops = scelti.map((x) => ({ in: 'attivita', id: nuovoId(), dati: { titolo: x.testo, responsabile: x.responsabile, scadenza: x.scadenza, stato: 'aperta', praticaId } }));
+  ops.push({ in: 'verbali', id, dati: { stato: 'chiuso', testo: '', passi: [], praticaId } });
+  (S.dati.richieste || []).filter((r) => r.verbaleId === id).forEach((r) => ops.push({ in: 'richieste', id: r.id, via: true }));
+  const perAltro = scelti.filter((x) => x.responsabile !== S.ruolo).length, n = (k) => `${plurale(k, 'attività', 'attività')} da una riunione`;
+  scrivi(ops, perAltro ? voce(`ha affidato a ${nome(altro())}`, n(perAltro), praticaId) : scelti.length ? voce('ha aggiunto', n(scelti.length), praticaId) : null);
+  avviso(scelti.length ? `Create ${plurale(scelti.length, 'attività', 'attività')}.` : 'Verbale chiuso.'); location.hash = praticaId ? `#/pratica/${praticaId}` : '#/verbali';
+}
+
+/* ---------- Gemini: la richiesta passa dal campanaro, il risultato torna qui da confermare ---------- */
+function chiedi(dati) {
+  const id = nuovoId();
+  scrivi([{ in: 'richieste', id, dati: { ...dati, di: S.ruolo, stato: 'attesa' } }]);
+  avviso('Richiesta inviata a Gemini. Di solito basta un minuto: può continuare a lavorare.');
+  if (S.modo === 'prova') setTimeout(() => { if (trova('richieste', id)) archivio.scrivi([{ in: 'richieste', id, dati: { stato: 'fatta', testo: '', esito: geminiFinto(dati) } }]); }, 1800);
+}
+const scarta = (id) => scrivi([{ in: 'richieste', id, via: true }]);
+function vRichieste() {
+  const l = (S.dati.richieste || []).filter((r) => r.tipo !== 'verbale').sort((a, b) => b.creatoIl.localeCompare(a.creatoIl)), che = { invito: 'la pratica dal testo', risposta: 'la bozza di mail' };
+  return l.map((r) => h`<div class="striscia"><span>${r.stato === 'attesa' ? (Date.now() - new Date(r.creatoIl) > 6e5 ? 'Gemini non risponde da dieci minuti. Controlli il campanaro in Impostazioni.' : `Gemini sta preparando ${che[r.tipo]}…`) : r.stato === 'errore' ? `Gemini non è riuscito: ${r.errore}` : `Gemini ha preparato ${che[r.tipo]}: va controllata.`}</span><span class="riga">${r.stato === 'fatta' ? h`<button class="b" data-az="apri-esito" data-id="${r.id}">Apri</button>` : ''}<button class="testo" data-az="scarta-esito" data-id="${r.id}">${r.stato === 'errore' ? 'Chiudi' : 'Scarta'}</button></span></div>`);
 }
 
 /* ---------- Attività ---------- */
@@ -638,6 +692,7 @@ function finestraNuova() {
   FIN.innerHTML = h`<div class="scelta"><header><h2>Che cosa aggiungo?</h2><button class="nudo" data-chiudi aria-label="Chiudi">${icona('x')}</button></header>
     <button data-az="nuova-attivita">${icona('list-checks')}<span><strong>Attività</strong><small>Una cosa da fare, con chi e quando</small></span></button>
     <button data-az="nuova-pratica">${icona('folder-open')}<span><strong>Pratica</strong><small>Un invito, un viaggio, un progetto</small></span></button>
+    ${geminiAttivo() ? h`<button data-az="gemini-invito">${icona('mail')}<span><strong>Pratica da un testo</strong><small>Gemini legge un invito e compila la scheda</small></span></button>` : ''}
     <button data-az="nuova-decisione">${icona('bell')}<span><strong>Decisione</strong><small>${S.ruolo === 'assistente' ? 'Una domanda a cui serve una risposta' : 'Una questione da non lasciare in sospeso'}</small></span></button></div>`;
   FIN.showModal();
 }
@@ -654,19 +709,21 @@ function finestraAttivita(a, praticaId) {
     scrivi([{ in: 'attivita', id: a?.id || nuovoId(), dati: v }], voce(a ? 'ha modificato l’attività' : v.responsabile === S.ruolo ? 'ha aggiunto l’attività' : `ha affidato a ${nome(v.responsabile)}`, v.titolo, v.praticaId));
   });
 }
-function finestraPratica(p) {
+function finestraPratica(p0, bozza, fatto) {
+  const p = p0, x = p0 || bozza;
   finestra(p ? 'Modifica la pratica' : 'Nuova pratica', h`
-    <label>Titolo<input name="titolo" required autofocus autocomplete="off" value="${p?.titolo}"></label>
-    <div class="due"><label>Tipo<select name="tipo">${opzioni(D.TIPI, p?.tipo || 'conferenza')}</select></label><label>Luogo<input name="luogo" value="${p?.luogo}"></label></div>
-    <div class="due"><label>Data<input type="date" name="inizio" value="${p?.inizio}"></label><label>Fino al<input type="date" name="fine" value="${p?.fine}"></label></div>
-    <div class="due"><label>Dalle<input type="time" name="ora" value="${p?.ora}"></label><label>Alle<input type="time" name="oraFine" value="${p?.oraFine}"></label></div>
-    <div class="due"><label>Committente<input name="committente" value="${p?.committente}"></label><label>Contatto<input name="contatto" value="${p?.contatto}"></label></div>
-    <div class="due"><label>Compenso<input name="compenso" value="${p?.compenso}"></label><label>Collegamento alla mail<input name="postaUrl" type="url" placeholder="https://mail.google.com/…" value="${p?.postaUrl}"></label></div>
-    <label>Note<textarea name="note" rows="3">${p?.note}</textarea></label>`, p ? 'Salva' : 'Crea', (v, f) => {
+    <label>Titolo<input name="titolo" required autofocus autocomplete="off" value="${x?.titolo}"></label>
+    <div class="due"><label>Tipo<select name="tipo">${opzioni(D.TIPI, x?.tipo || 'conferenza')}</select></label><label>Luogo<input name="luogo" value="${x?.luogo}"></label></div>
+    <div class="due"><label>Data<input type="date" name="inizio" value="${x?.inizio}"></label><label>Fino al<input type="date" name="fine" value="${x?.fine}"></label></div>
+    <div class="due"><label>Dalle<input type="time" name="ora" value="${x?.ora}"></label><label>Alle<input type="time" name="oraFine" value="${x?.oraFine}"></label></div>
+    <div class="due"><label>Committente<input name="committente" value="${x?.committente}"></label><label>Contatto<input name="contatto" value="${x?.contatto}"></label></div>
+    <div class="due"><label>Compenso<input name="compenso" value="${x?.compenso}"></label><label>Collegamento alla mail<input name="postaUrl" type="url" placeholder="https://mail.google.com/…" value="${x?.postaUrl}"></label></div>
+    <label>Note<textarea name="note" rows="3">${x?.note}</textarea></label>`, p ? 'Salva' : 'Crea', (v, f) => {
     if (v.fine && !v.inizio) v.inizio = v.fine;
     if (v.fine && v.fine < v.inizio) { f.fine.setCustomValidity('La data finale precede quella iniziale.'); f.reportValidity(); f.fine.oninput = () => f.fine.setCustomValidity(''); return false; }
     const id = p?.id || nuovoId();
     scrivi([{ in: 'pratiche', id, dati: { ...v, ...(p ? {} : { stato: 'ricevuto' }) } }], voce(p ? 'ha modificato la pratica' : 'ha aperto la pratica', v.titolo, id));
+    fatto?.();
     if (!p) location.hash = `#/pratica/${id}`;
     return true;
   });
@@ -693,10 +750,10 @@ function finestraVoce(m) {
     scrivi([{ in: 'manuale', id: m?.id || nuovoId(), dati: v }], voce(m ? 'ha aggiornato nel manuale' : 'ha aggiunto al manuale', v.titolo));
   });
 }
-function finestraRisposta(praticaId, d) {
+function finestraRisposta(praticaId, d, bozza, fatto) {
   const p = praticaId && trova('pratiche', praticaId), m = vivi('manuale'), firma = m.find((x) => x.categoria === 'firma')?.testo;
   const modelli = m.filter((x) => ['risposte', 'biografie'].includes(x.categoria)), mia = S.ruolo === 'titolare';
-  const b = d?.bozza || { a: p?.postaA || M.persona((p?.contatto || '').split(',').pop()).email, cc: '', oggetto: p?.postaOggetto ? M.conRe(p.postaOggetto) : p?.titolo || '', testo: firma ? `\n\n${firma}` : '' };
+  const b = d?.bozza || { a: p?.postaA || M.persona((p?.contatto || '').split(',').pop()).email, cc: '', oggetto: p?.postaOggetto ? M.conRe(p.postaOggetto) : p?.titolo || '', testo: bozza || (firma ? `\n\n${firma}` : '') };
   finestra(d ? 'La risposta' : p?.postaThread ? 'Prepara una risposta' : 'Prepara una mail', h`
     <div class="due"><label>A<input name="a" required value="${b.a}" autocomplete="off"></label><label>Cc<input name="cc" value="${b.cc}" autocomplete="off"></label></div>
     <label>Oggetto<input name="oggetto" required value="${b.oggetto}"></label>
@@ -707,7 +764,7 @@ function finestraRisposta(praticaId, d) {
     for (const k of ['a', 'cc']) if (!M.destinatari(v[k]) || (k === 'a' && !v.a)) { f[k].setCustomValidity('Un indirizzo non è valido.'); f.reportValidity(); f[k].oninput = () => f[k].setCustomValidity(''); return false; }
     const id = d?.id || nuovoId(), bozza = { a: M.destinatari(v.a).join(', '), cc: M.destinatari(v.cc).join(', '), oggetto: v.oggetto, testo: v.testo };
     scrivi([{ in: 'decisioni', id, dati: { domanda: `${p?.postaThread ? 'Risposta' : 'Mail'} a ${bozza.a}`, bozza, attesaEntro: v.attesaEntro, praticaId: praticaId || '', stato: 'attesa', accetta: false, vista: false, ...(d ? {} : { risposta: '' }) } }], voce(d ? 'ha corretto la mail' : 'ha preparato una mail', v.oggetto, praticaId));
-    return true;
+    fatto?.(); return true;
   });
   const f = $('form', FIN);
   if (f.modello) f.modello.onchange = () => {
@@ -715,6 +772,16 @@ function finestraRisposta(praticaId, d) {
     const t = M.riempi(x.testo, p), c = f.testo.value, vuota = !c.replace(firma || '', '').trim();
     f.testo.value = vuota ? t + (firma && x.categoria === 'risposte' ? `\n\n${firma}` : '') : `${c}\n\n${t}`; f.modello.value = '';
   };
+}
+function finestraGemini(tipo, praticaId) {
+  const invito = tipo === 'invito';
+  finestra(invito ? 'Pratica da un testo' : 'Bozza con Gemini', h`${invito ? '' : h`<label>Che cosa vuole dire<textarea name="istruzione" rows="3" required autofocus placeholder="Accetto, chiedo di spostare l’inizio alle 18 e di avere le domande in anticipo"></textarea></label>`}
+    <label>${invito ? 'Testo dell’invito' : 'Mail ricevuta, se serve'}<textarea name="testo" rows="${invito ? 10 : 6}" ${new Html(invito ? 'required autofocus' : '')} placeholder="${invito ? 'Incolli qui la mail o il messaggio' : 'Facoltativo: la incolli da Gmail'}"></textarea></label>
+    <p class="nota">Il testo passa per Gemini e viene cancellato da Squilla appena letto. ${invito ? 'Prima di creare la pratica potrà correggere ogni campo.' : 'La mail non parte: la bozza torna qui da controllare.'}</p>`, 'Chiedi a Gemini', (v) => { chiedi({ tipo, testo: (v.testo || '').slice(0, 30000), istruzione: v.istruzione || '', praticaId: praticaId || '' }); });
+}
+function apriEsito(id) {
+  const r = trova('richieste', id), via = () => scarta(id);
+  if (r.tipo === 'invito') finestraPratica(null, r.esito, via); else finestraRisposta(r.praticaId, null, r.esito.testo, via);
 }
 const conferma = (t, testo, tasto, fatto) => finestra(t, h`<p>${testo}</p>`, tasto, () => { fatto(); });
 async function copia(t, detto) {
@@ -738,6 +805,11 @@ const AZIONI = {
   'nuova-pratica'() { finestraPratica(); }, 'modifica-pratica'(b) { finestraPratica(trova('pratiche', b.dataset.id)); },
   'nuova-decisione'(b) { finestraDecisione(b.dataset.id || (S.pagina === 'pratica' ? S.id : '')); }, riproponi(b) { const d = trova('decisioni', b.dataset.id); d.bozza ? finestraRisposta(d.praticaId, d) : finestraDecisione(d.praticaId, d); },
   'nuova-risposta'(b) { finestraRisposta(b.dataset.id); }, approva(b) { approva(trova('decisioni', b.dataset.id), b.dataset.v); },
+  'gemini-invito'() { finestraGemini('invito'); }, 'gemini-risposta'(b) { finestraGemini('risposta', b.dataset.id); }, 'apri-esito'(b) { apriEsito(b.dataset.id); }, 'scarta-esito'(b) { scarta(b.dataset.id); },
+  'gemini-verbale'(b) { (S.dati.richieste || []).filter((r) => r.verbaleId === b.dataset.id).forEach((r) => scarta(r.id)); chiedi({ tipo: 'verbale', verbaleId: b.dataset.id }); },
+  'condividi-verbale'(b) { const v = trova('verbali', b.dataset.id); scrivi([{ in: 'verbali', id: v.id, dati: { condiviso: !v.condiviso } }], v.condiviso ? null : voce('ha condiviso un verbale', v.titolo, v.praticaId)); avviso(v.condiviso ? 'Ora lo vede solo lei.' : `${nome('assistente')} può leggere questo verbale.`); },
+  'chiudi-verbale'(b) { chiudiVerbale(b.dataset.id, [], trova('verbali', b.dataset.id).praticaId || ''); },
+  'cancella-verbale'(b) { const id = b.dataset.id; conferma('Cancellare il verbale da Squilla?', 'Gli appunti restano in Drive. Se la riunione è di questi giorni, il campanaro può raccoglierli di nuovo: in quel caso usi “Chiudi senza creare”.', 'Cancella', () => { scrivi([{ in: 'verbali', id, via: true }]); location.hash = '#/verbali'; }); },
   'mail-letta'(b) { scrivi([{ in: 'pratiche', id: b.dataset.id, dati: { postaNuova: '' } }]); },
   async 'collega-posta'() { mem.scrivi('posta', true); google.imposta(null); await collegaGoogle(); if (!google.pronto) mem.scrivi('posta', null); disegna(); },
   'posta-no'() { mem.scrivi('posta', false); disegna(); }, 'scollega-posta'() { mem.scrivi('posta', false); google.imposta(null); disegna(); avviso('Squilla non guarda più la posta. Ricolleghi Google per l’agenda.'); },
@@ -806,6 +878,10 @@ const AZIONI = {
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-az]'); if (b) { if (FIN.open && b.closest('.scelta')) FIN.close(); AZIONI[b.dataset.az]?.(b); } });
 
 const INVII = {
+  verbale(f, v) {
+    const scelti = []; for (let i = 0; `t${i}` in v; i += 1) if (v[`si${i}`] && v[`t${i}`]) scelti.push({ testo: v[`t${i}`], responsabile: v[`r${i}`], scadenza: v[`d${i}`] });
+    chiudiVerbale(f.dataset.id, scelti, v.praticaId);
+  },
   servizio(f, v) {
     if (!!v.silenzioDa !== !!v.silenzioA) return avviso('Per il silenzio servono entrambi gli orari.', { errore: true });
     scrivi([{ in: 'servizio', id: 'impostazioni', dati: { briefingOra: v.briefingOra, briefing: !!v.briefing, fineSettimana: !!v.fineSettimana, silenzioDa: v.silenzioDa, silenzioA: v.silenzioA } }]); avviso('Salvato.');
