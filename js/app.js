@@ -11,6 +11,7 @@ import { VERSIONE, piuNuova, pubblicata } from './versione.js';
 import { manualeIniziale, geminiFinto } from './esempi.js';
 import { MODELLI } from './modelli.js';
 import { LINGUE } from './gemini.js';
+import { Casella, CasellaProva, VISTE, AMBITI_CASELLA, preparaRisposta } from './gmail.js';
 import { SIMBOLI } from './simboli.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -31,7 +32,7 @@ const mem = {
 const oggi = () => D.iso(new Date());
 const plurale = (n, uno, molti) => `${n} ${n === 1 ? uno : molti}`;
 
-const S = {
+const S = { rubrica: new Set(), firmaMail: '', posta: null,
   modo: null, ruolo: null, dati: {}, pronte: new Set(), pagina: 'oggi', id: '',
   filtroPratiche: 'aperte', cerca: '', filtroAttivita: 'tutte', agenda: mem.leggi('agenda') || null, fermi: [], scartate: new Set(), inPartenza: new Map(), erroreAgenda: '', errorePosta: '', regoleVecchie: false,
 };
@@ -41,7 +42,8 @@ const nome = (r) => (r === 'servizio' ? 'Squilla' : (S.modo === 'condiviso' && c
 const vivi = (r) => (S.dati[r] || []).filter((x) => !x.archiviata);
 const trova = (r, id) => (S.dati[r] || []).find((x) => x.id === id);
 const altro = () => D.ALTRO[S.ruolo];
-const calendario = () => config?.titolare.email;
+/* Ognuno aggiunge gli eventi alla propria agenda; un evento già segnato resta in quella dove è nato. */
+const calendarioDi = (x) => config?.[x?.eventoId ? x.eventoDi || 'titolare' : S.ruolo]?.email;
 
 /* ---------- scrittura ---------- */
 function scrivi(ops, voce) {
@@ -241,8 +243,9 @@ async function collegaGoogle() {
 async function caricaAgenda() {
   if (S.modo !== 'condiviso' || !google.pronto) return disegna();
   try {
-    S.agenda = { eventi: await google.agenda(calendario(), oggi(), 60), quando: new Date().toISOString() };
-    mem.scrivi('agenda', S.agenda); S.agenda.sessione = true; S.erroreAgenda = '';
+    const mia = await google.agenda(config[S.ruolo].email, oggi(), 60), sua = await google.agenda(config[altro()].email, oggi(), 60).catch((e) => { if ([403, 404].includes(e.stato)) return []; throw e; }), uid = new Set(mia.map((e) => e.uid && `${e.uid} ${e.data} ${e.ora}`));
+    S.agenda = { eventi: [...mia.map((e) => ({ ...e, di: S.ruolo })), ...sua.filter((e) => !e.uid || !uid.has(`${e.uid} ${e.data} ${e.ora}`)).map((e) => ({ ...e, di: altro() }))], quando: new Date().toISOString() };
+    mem.scrivi('agenda', S.agenda); S.erroreAgenda = '';
   } catch (e) {
     if (!(e instanceof DaRicollegare)) S.erroreAgenda = e.stato === 404 ? 'L’agenda non è condivisa con questo account.' : e.stato === 403 ? 'Google non ha concesso l’accesso all’agenda. Controlli che l’API Calendar sia attiva e che il permesso sia stato dato.' : 'L’agenda non risponde.';
   }
@@ -398,14 +401,15 @@ const mostraRegole = () => h`<h1>Regole dell’archivio</h1>
   <div class="riga"><button class="b primo" data-az="copia-regole">Copia le regole</button><button class="b" data-az="prosegui">Fatto, vado all’accesso</button></div>`;
 
 /* ---------- navigazione ---------- */
-const PAGINE = [['oggi', 'Oggi', 'sun'], ['decisioni', 'Decisioni', 'bell'], ['pratiche', 'Pratiche', 'folder-open'], ['attivita', 'Attività', 'list-checks'], ['viaggi', 'Viaggi', 'plane'], ['verbali', 'Verbali', 'message-circle'], ['bilancio', 'Bilancio', 'chart-column'], ['manuale', 'Manuale', 'book-open'], ['registro', 'Registro', 'history'], ['impostazioni', 'Impostazioni', 'settings']];
+const PAGINE = [['oggi', 'Oggi', 'sun'], ['decisioni', 'Decisioni', 'bell'], ['pratiche', 'Pratiche', 'folder-open'], ['attivita', 'Attività', 'list-checks'], ['posta', 'Posta', 'mail'], ['calendario', 'Calendario', 'calendar-days'], ['viaggi', 'Viaggi', 'plane'], ['verbali', 'Verbali', 'message-circle'], ['bilancio', 'Bilancio', 'chart-column'], ['manuale', 'Manuale', 'book-open'], ['registro', 'Registro', 'history'], ['impostazioni', 'Impostazioni', 'settings']];
 function naviga() {
   if (!S.ruolo) return;
   const [p, id] = location.hash.replace(/^#\//, '').split('/');
   if (p === 'nuova') { history.replaceState(null, '', '#/oggi'); S.pagina = 'oggi'; disegna(); return finestraNuova(); }
-  const nuova = ['pratica', 'verbale', 'dossier'].includes(p) || PAGINE.some((x) => x[0] === p) ? p : 'oggi';
+  const nuova = ['pratica', 'verbale', 'dossier'].includes(p) || (p !== 'calendario' && PAGINE.some((x) => x[0] === p)) ? p : 'oggi';
   const cambia = nuova !== S.pagina || id !== S.id;
   S.pagina = nuova; S.id = id || '';
+  if (nuova === 'posta') caricaPosta();
   disegna(); if (cambia) scrollTo(0, 0);
 }
 addEventListener('hashchange', () => { if (/^#collega=/.test(location.hash)) return location.reload(); naviga(); });
@@ -418,8 +422,8 @@ function quadro() {
   RADICE.querySelectorAll('main [id]').forEach((c) => { if (c.dataset.tieni === undefined) return; if (c.type === 'checkbox') { if (c.checked !== c.defaultChecked) campi.set(c.id, c.checked); } else if (c.tagName === 'SELECT' ? ![...c.options].find((o) => o.defaultSelected)?.selected : c.value !== c.defaultValue) campi.set(c.id, c.value); });
   if (attivo && RADICE.contains(document.activeElement)) { try { sel = [document.activeElement.selectionStart, document.activeElement.selectionEnd]; } catch { /* campo senza selezione */ } }
   const n = daVedere().length, u = mieUrgenti().length;
-  const voci = (l) => l.map(([k, t, i]) => h`<a href="#/${k}" ${new Html((S.pagina === k || (['pratica', 'dossier'].includes(S.pagina) && k === 'pratiche') || (S.pagina === 'verbale' && k === 'verbali')) ? 'aria-current="page"' : '')}>${icona(i)}<span>${t}</span>${k === 'decisioni' && n ? h`<b class="conta">${n}</b>` : k === 'attivita' && u ? h`<b class="conta quieta">${u}</b>` : ''}</a>`);
-  const corpo = { oggi: vOggi, decisioni: vDecisioni, pratiche: vPratiche, pratica: vPratica, attivita: vAttivita, viaggi: vViaggi, bilancio: vBilancio, verbali: vVerbali, verbale: vVerbale, dossier: vDossier, manuale: vManuale, registro: vRegistro, impostazioni: vImpostazioni }[S.pagina]();
+  const voci = (l) => l.map(([k, t, i]) => k === 'calendario' ? voceCalendario() : h`<a href="#/${k}" ${new Html((S.pagina === k || (['pratica', 'dossier'].includes(S.pagina) && k === 'pratiche') || (S.pagina === 'verbale' && k === 'verbali')) ? 'aria-current="page"' : '')}>${icona(i)}<span>${t}</span>${k === 'decisioni' && n ? h`<b class="conta">${n}</b>` : k === 'attivita' && u ? h`<b class="conta quieta">${u}</b>` : ''}</a>`);
+  const corpo = { oggi: vOggi, decisioni: vDecisioni, pratiche: vPratiche, pratica: vPratica, attivita: vAttivita, viaggi: vViaggi, posta: vPosta, bilancio: vBilancio, verbali: vVerbali, verbale: vVerbale, dossier: vDossier, manuale: vManuale, registro: vRegistro, impostazioni: vImpostazioni }[S.pagina]();
   RADICE.innerHTML = h`<div class="telaio">
     <nav class="lato" aria-label="Sezioni"><a class="marchio" href="#/oggi"><img src="${self.SQUILLA_ICONE?.[n ? 'accesa' : 'spenta'] || (n ? 'icons/icona-notifica.svg' : 'icons/icona.svg')}" alt=""><span>Squilla</span></a>${voci(PAGINE)}
       <div class="chi">${icona('user')}<span>${nome(S.ruolo)}${self.SQUILLA_PROVA ? '' : h`<small>${aggiorna.nuova ? h`<button class="testo" data-az="ricarica">Aggiorna alla ${aggiorna.nuova}</button>` : `Versione ${VERSIONE}${aggiorna.esito === 'ok' ? ', aggiornata' : ''}`}</small>`}</span></div></nav>
@@ -428,7 +432,7 @@ function quadro() {
       <main>${corpo}</main>
     </div>
     <button class="nuova" data-az="nuova" aria-label="Nuova voce" title="Nuova voce (tasto N)">${icona('plus')}</button>
-    <nav class="fondo" aria-label="Sezioni">${voci(PAGINE.slice(0, 4))}<button data-az="altro" ${new Html(['viaggi', 'verbali', 'verbale', 'bilancio', 'manuale', 'registro', 'impostazioni'].includes(S.pagina) ? 'aria-current="page"' : '')}>${icona('menu')}<span>Altro</span></button></nav>
+    <nav class="fondo" aria-label="Sezioni">${voci(PAGINE.slice(0, 4))}<button data-az="altro" ${new Html(['posta', 'viaggi', 'verbali', 'verbale', 'bilancio', 'manuale', 'registro', 'impostazioni'].includes(S.pagina) ? 'aria-current="page"' : '')}>${icona('menu')}<span>Altro</span></button></nav>
   </div>`;
   campi.forEach((v, id) => { const c = document.getElementById(id); if (c) typeof v === 'boolean' ? (c.checked = v) : (c.value = v); });
   const f = attivo && document.getElementById(attivo);
@@ -439,14 +443,15 @@ const testa = (titolo, sotto, azioni) => h`<header class="testa"><div><h1>${tito
 const vuoto = (t, b) => h`<div class="vuoto"><p>${t}</p>${b || ''}</div>`;
 
 /* ---------- Oggi ---------- */
-/* Con un accesso a Google aperto vale l'agenda letta adesso; altrimenti quella che il campanaro copia ogni cinque minuti. */
+/* L'agenda la copia il campanaro ogni cinque minuti; senza di lui vale quella letta dal browser. */
+const docAgenda = () => scriptDa('0.6.1') && S.modo === 'condiviso' && (S.dati.briefing || []).find((x) => x.tipo === 'agenda');
 let agendaLetta = { testo: '', eventi: null };
 function agendaCampanaro() {
-  const a = scriptDa('0.6.1') && S.modo === 'condiviso' && (S.dati.briefing || []).find((x) => x.tipo === 'agenda'); if (!a) return null;
+  const a = docAgenda(); if (!a) return null;
   if (a.eventi !== agendaLetta.testo) { try { agendaLetta = { testo: a.eventi, eventi: JSON.parse(a.eventi).map((e) => Google.evento({ ...e, extendedProperties: { private: { squilla: e.squilla } } })) }; } catch { return null; } }
   return agendaLetta;
 }
-const agenda = () => (google.pronto && S.agenda?.sessione ? S.agenda : agendaCampanaro() || S.agenda);
+const agenda = () => agendaCampanaro() || S.agenda;
 const eventiDel = (g) => (agenda()?.eventi || []).filter((e) => e.data <= g && e.fine >= g);
 function giornata(g) {
   const ev = eventiDel(g).map((e) => ({ ...e, pratica: e.pratica && trova('pratiche', e.pratica) ? e.pratica : '' }));
@@ -632,10 +637,10 @@ const momento = (s) => { const d = new Date(s), g = D.iso(d); return `${D.dataBr
 
 async function agendaPratica(id, opzione) {
   const p = trova('pratiche', id);
-  if (daCampanaro() && !google.pronto) return chiediEvento('pratiche', id, Google.corpoEvento(p, opzione), opzione);
-  const e = await conGoogle(() => google.salvaEvento(calendario(), p, opzione));
+  if (daCampanaro()) return chiediEvento('pratiche', id, Google.corpoEvento(p, opzione), opzione);
+  const e = await conGoogle(() => google.salvaEvento(calendarioDi(p), p, opzione));
   if (!e) return;
-  await Promise.race([scrivi([{ in: 'pratiche', id, dati: { eventoId: e.id, eventoUrl: e.htmlLink, eventoOpzione: opzione } }], voce(opzione ? 'ha segnato un’opzione in agenda' : p.eventoId ? 'ha aggiornato l’agenda' : 'ha messo in agenda', p.titolo, id)), new Promise((r) => setTimeout(r, 1500))]);
+  await Promise.race([scrivi([{ in: 'pratiche', id, dati: { eventoId: e.id, eventoUrl: e.htmlLink, eventoOpzione: opzione, eventoDi: p.eventoId ? p.eventoDi || 'titolare' : S.ruolo } }], voce(opzione ? 'ha segnato un’opzione in agenda' : p.eventoId ? 'ha aggiornato l’agenda' : 'ha messo in agenda', p.titolo, id)), new Promise((r) => setTimeout(r, 1500))]);
   avviso(opzione ? 'Opzione segnata in agenda.' : 'Agenda aggiornata.'); caricaAgenda();
 }
 function cambiaStato(id, stato) {
@@ -806,9 +811,9 @@ function finestraTappa(praticaId, t) {
   f.mezzo.onchange = adatta; adatta();
 }
 async function tappaInAgenda(t) {
-  if (daCampanaro() && !google.pronto) return chiediEvento('tappe', t.id, Google.corpoTappa(t, V.titoloTappa(t)));
-  const e = await conGoogle(() => google.salvaEvento(calendario(), t, false, Google.corpoTappa(t, V.titoloTappa(t)))); if (!e) return;
-  scrivi([{ in: 'tappe', id: t.id, dati: { eventoId: e.id } }], t.eventoId ? null : voce('ha messo in agenda', V.titoloTappa(t), t.praticaId));
+  if (daCampanaro()) return chiediEvento('tappe', t.id, Google.corpoTappa(t, V.titoloTappa(t)));
+  const e = await conGoogle(() => google.salvaEvento(calendarioDi(t), t, false, Google.corpoTappa(t, V.titoloTappa(t)))); if (!e) return;
+  scrivi([{ in: 'tappe', id: t.id, dati: { eventoId: e.id, eventoDi: t.eventoId ? t.eventoDi || 'titolare' : S.ruolo } }], t.eventoId ? null : voce('ha messo in agenda', V.titoloTappa(t), t.praticaId));
   avviso('Agenda aggiornata.'); caricaAgenda();
 }
 function finestraSpesa(praticaId, s) {
@@ -877,9 +882,9 @@ function vDossier() {
 /* ---------- Traduzioni ---------- */
 const traduce = () => geminiAttivo() && scriptDa('0.6.0');
 const scegliLingua = (id, v) => h`<select name="lingua" id="${id}" aria-label="Lingua">${LINGUE.map((x) => h`<option ${new Html(x === v ? 'selected' : '')}>${x}</option>`)}</select>`;
-function finestraTraduci(praticaId) {
+function finestraTraduci(praticaId, pronto) {
   finestra(praticaId ? 'Traduci la mail' : 'Traduzione', h`<label>Traduci in${scegliLingua('lingua', mem.leggi('linguaLetta') || 'italiano')}</label>
-    ${praticaId ? h`<p>${motore()} legge l’ultima mail ricevuta in questa pratica.</p><details><summary>Oppure incolli un altro testo</summary><textarea name="testo" rows="8" aria-label="Testo"></textarea></details>` : h`<label>Testo<textarea name="testo" rows="10" required autofocus></textarea></label>`}
+    ${praticaId ? h`<p>${motore()} legge l’ultima mail ricevuta in questa pratica.</p><details><summary>Oppure incolli un altro testo</summary><textarea name="testo" rows="8" aria-label="Testo"></textarea></details>` : h`<label>Testo<textarea name="testo" rows="10" required autofocus>${pronto || ''}</textarea></label>`}
     <p class="nota">Il testo passa per ${motore()}. Squilla conserva solo la traduzione, finché non la scarta e al massimo per qualche giorno.</p>`, 'Traduci', (v) => { mem.scrivi('linguaLetta', v.lingua); chiedi({ tipo: 'traduci', lingua: v.lingua, testo: (v.testo || '').slice(0, 30000), praticaId: praticaId || '' }); });
 }
 function traduciBozza() {
@@ -896,6 +901,150 @@ function traduzionePronta(r) {
   if (r.stato === 'errore') { st.innerHTML = h`<span class="rosso">${r.errore}</span>`; return scarta(r.id); }
   if (f.testo.value !== t.testo) { st.innerHTML = h`Il testo è cambiato mentre traducevo, quindi non l’ho sostituito: la traduzione è in Oggi.`; return disegna(); }
   f.testo.value = r.esito.testo; st.innerHTML = h`Tradotto${r.esito.lingua ? `, lingua di partenza: ${r.esito.lingua}` : ''}${r.esito.tagliato ? ', solo la prima parte' : ''}. <button type="button" class="testo" data-az="bozza-originale">Torna al testo di prima</button>`; scarta(r.id);
+}
+
+/* ---------- Calendario e Gmail in una finestra a parte ---------- */
+const contoGoogle = (base, dopo = '') => `${base}${S.modo === 'condiviso' ? `?authuser=${encodeURIComponent(config[S.ruolo].email)}` : ''}${dopo}`;
+const voceCalendario = (scelta) => h`<a href="${contoGoogle('https://calendar.google.com/calendar/r')}" target="_blank" rel="noopener" data-finestra="squilla-calendario">${icona('calendar-days')}<span>${scelta ? h`<strong>Calendario</strong>` : 'Calendario'}</span>${icona('external-link', 'fuori')}</a>`;
+/* Sul computer una finestra affiancata, sempre la stessa; su telefono e tablet una scheda. */
+function finestraFuori(a, e) {
+  if (FIN.open) FIN.close();
+  if (matchMedia('(pointer: coarse)').matches || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const w = Math.min(1280, screen.availWidth - 60), t = Math.min(900, screen.availHeight - 60);
+  const f = open(a.href, a.dataset.finestra, `popup,width=${w},height=${t},left=${Math.max(0, screen.availWidth - w - 20)},top=30`);
+  if (f) { e.preventDefault(); f.focus(); }
+}
+
+/* ---------- Posta: la casella di chi usa l'app ---------- */
+const caselle = new Map();
+function casella() { const k = `${S.modo} ${S.ruolo}`; if (!caselle.has(k)) caselle.set(k, S.modo === 'condiviso' ? new Casella() : new CasellaProva('io@example.org')); return caselle.get(k); }
+const ioMail = () => (S.modo === 'condiviso' ? config[S.ruolo].email : 'io@example.org');
+const firmaMail = () => S.firmaMail || (S.ruolo === 'titolare' ? vivi('manuale').find((x) => x.categoria === 'firma')?.testo : '') || '';
+async function apriCasella() {
+  if (S.modo !== 'condiviso') return true;
+  try {
+    const r = await archivio.accedi(AMBITI_CASELLA, ioMail());
+    if (archivio.ruoloDi(r.utente.email) !== S.ruolo) { location.reload(); return false; }
+    casella().imposta(r.gettone); if (S.posta) S.posta.errore = '';
+    casella().firma().then((f) => { S.firmaMail = f; }).catch(() => {});
+    if (S.pagina === 'posta') caricaPosta(true);
+    return true;
+  } catch (e) {
+    if (!['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e.code)) { console.error(e); avviso(e.code === 'auth/popup-blocked' ? 'Il browser ha bloccato la finestra di accesso: prema “Apri la posta”.' : `Accesso non riuscito (${e.code || e.message}).`, { errore: true }); }
+    return false;
+  }
+}
+const erroreMail = (e) => (e instanceof DaRicollegare ? '' : e.stato === 403 ? 'Google non ha concesso l’accesso alla posta. Controlli che la Gmail API sia attiva e che il permesso sia stato dato.' : `Gmail non risponde: ${e.message}`);
+const ricercaMail = () => S.posta.q || VISTE[S.posta.vista || 'arrivo'][1];
+async function caricaPosta(daCapo) {
+  S.posta ||= { vista: 'arrivo', q: '', fili: null };
+  if (!casella().pronta) return disegna();
+  const p = S.posta, id = S.id;
+  try {
+    if (id) {
+      if (p.filo === id && p.messaggi && !daCapo) return disegna();
+      p.filo = id; p.messaggi = null; disegna();
+      const m = await casella().filo(id); if (S.posta !== p || S.id !== id) return;
+      p.messaggi = m; p.errore = ''; m.forEach((x) => { S.rubrica.add(x.daEmail); });
+      if (m.some((x) => x.daLeggere)) { casella().etichette(id, [], ['UNREAD']).catch(() => {}); const f = p.fili?.find((x) => x.id === id); if (f) f.daLeggere = false; }
+    } else if (!p.fili || daCapo) {
+      p.carico = true; disegna(); const r = await casella().elenco(ricercaMail(), '', ioMail()); if (S.posta !== p) return;
+      p.fili = r.fili; p.pagina = r.pagina; p.errore = '';
+    }
+  } catch (e) { console.error(e); p.errore = erroreMail(e); }
+  p.carico = false; disegna();
+}
+async function altreMail() {
+  const p = S.posta; p.carico = true; disegna();
+  try { const r = await casella().elenco(ricercaMail(), p.pagina, ioMail()); p.fili = [...p.fili, ...r.fili.filter((x) => !p.fili.some((y) => y.id === x.id))]; p.pagina = r.pagina; } catch (e) { p.errore = erroreMail(e); }
+  p.carico = false; disegna();
+}
+async function muoviFilo(id, detto, fai, torna) {
+  try { await fai(); } catch (e) { return avviso(erroreMail(e) || 'L’accesso alla posta è scaduto: prema “Apri la posta”.', { errore: true }); }
+  S.posta.fili = null; if (S.id) location.hash = '#/posta'; else caricaPosta(true);
+  avviso(detto, torna ? { annulla: () => torna().then(() => caricaPosta(true)).catch((e) => avviso(erroreMail(e), { errore: true })) } : {});
+}
+async function mailInPratica(id) {
+  const m = S.posta.messaggi, loro = m.find((x) => x.daEmail !== ioMail()) || m[0], titolo = M.senzaRe(m[0].oggetto) || 'Mail senza oggetto';
+  if (S.ruolo === 'assistente' || S.modo !== 'condiviso') return finestraPratica(null, { titolo, tipo: 'altro', contatto: loro.da !== loro.daEmail ? `${loro.da}, ${loro.daEmail}` : loro.daEmail });
+  const gia = vivi('pratiche').find((p) => p.postaThread === id); if (gia) { location.hash = `#/pratica/${gia.id}`; return; }
+  try {
+    const e = await casella().idEtichetta(ETICHETTA); if (!e) return avviso(`In Gmail non c’è ancora l’etichetta “${ETICHETTA}”.`, { errore: true });
+    await casella().etichette(id, [e], []); avviso('La pratica si apre da sola entro cinque minuti, con questa mail collegata.');
+  } catch (x) { avviso(erroreMail(x), { errore: true }); }
+}
+async function scaricaAllegato(b) {
+  b.disabled = true;
+  try {
+    const u = Uint8Array.from(atob(await casella().allegato(b.dataset.id, b.dataset.allegato)), (c) => c.charCodeAt(0)), a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([u], { type: 'application/octet-stream' })); a.download = b.dataset.nome; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  } catch (e) { avviso(erroreMail(e), { errore: true }); }
+  b.disabled = false;
+}
+const conLink = (t) => new Html(t.split(/(https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]])/).map((x, i) => (i % 2 ? `<a href="${sicuro(url(x))}" target="_blank" rel="noopener noreferrer">${sicuro(x)}</a>` : sicuro(x).replace(/\n/g, '<br>'))).join(''));
+function vMessaggio(m, ultimo) {
+  const breve = M.senzaCitazioni(m.testo || ''), taglio = breve.length < (m.testo || '').trim().length - 20;
+  const corpo = h`<p class="contesto">A: ${m.a}${m.cc ? h`<br>Cc: ${m.cc}` : ''}</p><div class="corpo">${m.testo ? conLink(taglio ? breve : m.testo) : h`<em>Questa mail non contiene testo: la apra in Gmail.</em>`}</div>${taglio ? h`<details><summary>Testo citato</summary><div class="corpo quieto">${conLink(m.testo)}</div></details>` : ''}
+    ${m.allegati.length ? h`<div class="riga">${m.allegati.map((x) => h`<button class="b" data-az="scarica-allegato" data-id="${m.id}" data-allegato="${x.id}" data-nome="${x.nome}">${icona('paperclip')}${x.nome}<small>${peso(x.peso)}</small></button>`)}</div>` : ''}
+    <div class="riga">${m.bozza ? h`<p class="nota">Bozza: si completa in Gmail.</p>` : h`<button class="b primo" data-az="rispondi-mail" data-v="rispondi" data-id="${m.id}">Rispondi</button>${(m.a + m.cc).split('@').length > 2 ? h`<button class="b" data-az="rispondi-mail" data-v="tutti" data-id="${m.id}">Rispondi a tutti</button>` : ''}<button class="b" data-az="rispondi-mail" data-v="inoltra" data-id="${m.id}">Inoltra</button>${traduce() && m.testo ? h`<button class="b" data-az="traduci-messaggio" data-id="${m.id}">${icona('languages')}Traduci</button>` : ''}`}</div>`;
+  const testata = h`<strong>${m.daEmail === ioMail() ? 'Io' : m.da}</strong> <small>${momento(m.quando)}</small>`;
+  return ultimo ? h`<article class="carta messaggio"><p>${testata}</p>${corpo}</article>` : h`<details class="carta messaggio"><summary>${testata}</summary>${corpo}</details>`;
+}
+function vPosta() {
+  const p = S.posta || { vista: 'arrivo', q: '' }, gmail = (dopo = '') => h`<a class="b" href="${contoGoogle('https://mail.google.com/mail/', dopo)}" target="_blank" rel="noopener" data-finestra="squilla-gmail">${icona('external-link')}Apri in Gmail</a>`;
+  if (!casella().pronta) return h`${testa('Posta', ioMail(), gmail())}<div class="stretta"><section class="carta"><p>${S.posta?.errore || 'Qui legge e scrive le mail della sua casella, senza uscire da Squilla.'}</p><p class="nota">Google apre per un attimo una finestra di conferma, circa una volta all’ora. Le mail restano in Gmail: Squilla non le conserva.</p><div class="riga"><button class="b primo" data-az="apri-casella">${icona('mail')}Apri la posta</button></div></section></div>`;
+  const errore = p.errore ? h`<div class="striscia"><span>${p.errore}</span><button class="b" data-az="aggiorna-posta">Riprova</button></div>` : '', trad = vRichieste();
+  if (S.id) {
+    const m = p.filo === S.id && p.messaggi;
+    return h`<p class="ritorno"><a href="#/posta">${icona('arrow-left')}Posta</a></p>${testa(m ? m[0]?.oggetto || '(senza oggetto)' : 'Carico…', '', m ? h`<button class="b" data-az="mail-pratica" data-id="${S.id}">${icona('folder-open')}Apri una pratica</button><button class="b" data-az="archivia-mail" data-id="${S.id}">${icona('archive')}Archivia</button><button class="b" data-az="non-letta" data-id="${S.id}">Segna da leggere</button><button class="b" data-az="cestina-mail" data-id="${S.id}">${icona('trash-2')}Cestina</button>${gmail(`#all/${S.id}`)}` : '')}${errore}${trad}
+    <div class="stretta fila">${m ? m.map((x, i) => vMessaggio(x, i === m.length - 1)) : ''}</div>`;
+  }
+  return h`${testa('Posta', ioMail(), h`<button class="b primo" data-az="nuova-mail">${icona('pencil')}Scrivi</button>${gmail()}`)}${errore}${trad}
+  <div class="strumenti"><div class="scelte" role="group" aria-label="Cartella">${Object.entries(VISTE).filter(([k]) => k !== 'squilla' || S.ruolo === 'titolare').map(([k, [t]]) => h`<button data-az="vista-posta" data-v="${k}" aria-pressed="${String(!p.q && p.vista === k)}">${t}</button>`)}</div>
+    <form class="cerca" data-invio="cerca-posta">${icona('search')}<label class="muto" for="q-posta">Cerca nella posta</label><input id="q-posta" name="q" type="search" data-tieni value="${p.q}" placeholder="Cerca nella posta"></form></div>
+  ${p.fili ? (p.fili.length ? h`<ul class="mail">${p.fili.map((f) => h`<li class="${f.daLeggere ? 'nuova-mail' : ''}"><a href="#/posta/${f.id}"><span class="chi-mail">${f.chi}${f.quanti > 1 ? h` <small>${f.quanti}</small>` : ''}</span><span class="che-mail"><b>${f.oggetto}</b> <small>${f.sunto}</small></span><time>${D.iso(new Date(f.quando)) === oggi() ? momento(f.quando).split(', ')[1] : D.dataBreve(D.iso(new Date(f.quando)), oggi())}</time></a></li>`)}</ul>${p.pagina ? h`<p><button class="b" data-az="altre-mail">${p.carico ? 'Carico…' : 'Altre mail'}</button></p>` : ''}` : vuoto(p.q ? 'Nessuna mail trovata.' : 'Nessuna mail.')) : h`<p class="quieto">${p.errore ? '' : 'Carico la posta…'}</p>`}
+  ${p.fili ? h`<p><button class="testo" data-az="aggiorna-posta">Aggiorna</button></p>` : ''}`;
+}
+/* Scrivere: una mail nuova, una risposta o un inoltro. Parte dalla casella di chi scrive. */
+function finestraMail(b = {}, modo = '', idMessaggio = '') {
+  const modelli = vivi('manuale').filter((x) => ['risposte', 'biografie'].includes(x.categoria)), firma = firmaMail(), file = (b.inoltra || []).map((x) => ({ nome: x.nome, mime: x.mime, peso: x.peso, da: x.id })).concat(b.file || []);
+  finestra({ rispondi: 'Rispondi', tutti: 'Rispondi a tutti', inoltra: 'Inoltra' }[modo] || 'Nuova mail', h`<p class="nota">Da ${ioMail()}</p><datalist id="rubrica">${[...S.rubrica].slice(-300).map((x) => h`<option value="${x}"></option>`)}</datalist>
+    <label>A<input name="a" required ${new Html(b.a ? '' : 'autofocus')} autocomplete="off" list="rubrica" value="${b.a || ''}"></label>
+    <details ${new Html(b.cc || b.ccn ? 'open' : '')}><summary>Copia e copia nascosta</summary><div class="due"><label>Cc<input name="cc" autocomplete="off" list="rubrica" value="${b.cc || ''}"></label><label>Ccn<input name="ccn" autocomplete="off" list="rubrica" value="${b.ccn || ''}"></label></div></details>
+    <label>Oggetto<input name="oggetto" value="${b.oggetto || ''}"></label>
+    ${modelli.length ? h`<label>Inserisci dal Manuale<select name="modello"><option value="">Scelga un testo</option>${modelli.map((x) => h`<option value="${x.id}">${x.titolo}</option>`)}</select></label>` : ''}
+    <label>Testo<textarea name="testo" rows="11" required ${new Html(b.a ? 'autofocus' : '')}>
+${b.testo ?? (firma ? `\n\n${firma}` : '')}</textarea></label>
+    ${b.coda ? h`<details><summary>${modo === 'inoltra' ? 'Messaggio inoltrato' : 'Testo citato'}</summary><textarea name="coda" rows="8" aria-label="Testo citato">${b.coda}</textarea></details>` : ''}
+    ${traduce() ? h`<div class="traduci"><span>Traduci in</span>${scegliLingua('lingua-bozza', mem.leggi('linguaScritta') || 'inglese')}<button type="button" class="b" data-az="traduci-bozza">${icona('languages')}Traduci con ${motore()}</button><small id="stato-traduzione" role="status"></small></div>` : ''}
+    <div class="riga" id="file-mail"></div><div class="riga"><label class="b">${icona('paperclip')}Allega<input type="file" class="muto" multiple data-cambia="mail-file"></label></div>`, 'Invia', (v, f) => {
+    const no = (k, m) => { const d = f[k].closest('details'); if (d) d.open = true; f[k].setCustomValidity(m); f.reportValidity(); f[k].oninput = () => f[k].setCustomValidity(''); return false; };
+    for (const k of ['a', 'cc', 'ccn']) if (!M.destinatari(v[k]) || (k === 'a' && !v.a)) return no(k, 'Un indirizzo non è valido.');
+    const resti = M.segnapostoRimasti(v.testo); if (resti.length && !v._secondo) return no('testo', `Prima di inviare va completato ${resti.join(' ')}`);
+    if (file.reduce((t, x) => t + x.peso, 0) > 18e6) { avviso('Gli allegati superano i 18 MB.', { errore: true }); return false; }
+    spedisciMail({ ...b, a: v.a, cc: v.cc, ccn: v.ccn, oggetto: v.oggetto, testo: f.testo.value.trimEnd(), coda: f.coda?.value || '', file, inoltra: null }, modo, idMessaggio, v._secondo); return true;
+  }, 'Salva in bozze');
+  const f = $('form', FIN), mostra = () => { $('#file-mail').innerHTML = h`${file.map((x, i) => h`<span class="allegato">${icona('paperclip')}${x.nome}<small>${peso(x.peso)}</small><button type="button" class="nudo" data-togli="${i}" aria-label="Togli ${x.nome}">${icona('x')}</button></span>`)}`; };
+  f.aggiungi = (c) => { file.push(...[...c.files].map((x) => ({ nome: x.name, mime: x.type, peso: x.size, file: x }))); c.value = ''; mostra(); };
+  $('#file-mail').onclick = (e) => { const t = e.target.closest('[data-togli]'); if (t) { file.splice(+t.dataset.togli, 1); mostra(); } }; mostra();
+  if (f.modello) f.modello.onchange = () => { const x = trova('manuale', f.modello.value); if (!x) return; const c = f.testo.value, vuota = !c.replace(firma, '').trim(); f.testo.value = vuota ? `${x.testo}${firma ? `\n\n${firma}` : ''}` : `${x.testo}\n\n${c}`; f.modello.value = ''; };
+  if (b.a) { f.testo.focus(); f.testo.setSelectionRange(0, 0); }
+}
+const inBase64 = (x) => new Promise((si, no) => { const l = new FileReader(); l.onload = () => si(String(l.result).split(',')[1] || ''); l.onerror = no; l.readAsDataURL(x); });
+async function spedisciMail(b, modo, idMessaggio, bozza) {
+  if (!casella().pronta && !await apriCasella()) { avviso('Senza l’accesso a Gmail la mail non può partire.', { errore: true }); return finestraMail(b, modo, idMessaggio); }
+  const chiave = `mail-${nuovoId()}`, parti = async () => {
+    try {
+      const allegati = []; for (const x of b.file) allegati.push({ nome: x.nome, mime: x.mime, dati: x.file ? await inBase64(x.file) : await casella().allegato(idMessaggio, x.da) });
+      await casella().manda(M.componi({ ...b, testo: b.coda ? `${b.testo}\n\n${b.coda}` : b.testo, allegati }), modo === 'inoltra' ? '' : b.filo, bozza);
+      S.inPartenza.delete(chiave); M.destinatari(b.a).forEach((x) => S.rubrica.add(x));
+      avviso(S.modo === 'prova' ? 'Nella prova nessuna mail parte davvero.' : bozza ? 'Salvata nelle bozze di Gmail.' : `Mail inviata a ${b.a}.`);
+      if (S.pagina === 'posta') caricaPosta(true); else if (S.posta) S.posta.fili = null;
+    } catch (e) { console.error(e); S.inPartenza.delete(chiave); avviso(`La mail non è ${bozza ? 'stata salvata' : 'partita'}. ${erroreMail(e) || 'L’accesso alla posta è scaduto.'}`, { errore: true }); if (!FIN.open) finestraMail(b, modo, idMessaggio); }
+  };
+  if (bozza) return parti();
+  S.inPartenza.set(chiave, setTimeout(parti, 7000));
+  avviso(`Fra pochi secondi parte la mail a ${b.a}.`, { annulla: () => { clearTimeout(S.inPartenza.get(chiave)); S.inPartenza.delete(chiave); finestraMail(b, modo, idMessaggio); } });
 }
 
 /* ---------- Allegati ---------- */
@@ -935,6 +1084,12 @@ async function allegaDalDispositivo(c) {
   $('#elenco-allegati').insertAdjacentHTML('beforeend', h`<label class="interruttore"><input type="checkbox" name="allegato" value="${JSON.stringify({ id: r.id, nome: r.name, peso: file.size })}" checked>${r.name}<small>${peso(file.size)}</small></label>`); contaAllegati(f);
 }
 const contaAllegati = (f) => { const n = f.querySelectorAll('[name=allegato]:checked').length; $('#quanti-allegati').textContent = n ? ` (${n})` : ''; };
+function vAgende() {
+  if (S.modo !== 'condiviso') return '';
+  const a = docAgenda(), t = config.titolare, s = config.assistente;
+  return h`<section class="carta"><h2>Agende</h2><p>Gli eventi che aggiunge ${nome('titolare')} vanno in ${t.email}, quelli di ${nome('assistente')} in ${s.email}. Squilla le mostra insieme; gli eventi privati dell’altra persona appaiono come “Occupato”.</p>
+    ${a?.manca ? h`<p class="rosso">Il campanaro non vede l’agenda di ${s.email}. Dall’account di ${nome('assistente')}, in Google Calendar, va condivisa con ${t.email} con il permesso di apportare modifiche agli eventi.</p>` : ''}</section>`;
+}
 function vInvio() {
   if (S.modo !== 'condiviso' || !campanaroVivo()) return '';
   const i = impostazioni(), a = trova('servizio', 'allegati'), mio = S.ruolo === 'titolare', link = i.allegatiId && `https://drive.google.com/drive/folders/${i.allegatiId}`;
@@ -1019,7 +1174,7 @@ function vImpostazioni() {
   ${cond ? h`<section class="carta"><h2>Account</h2><p>${nome(S.ruolo)}, ${config[S.ruolo].email}</p><div class="riga"><button class="b" data-az="google">${google.pronto ? 'Rinnova l’accesso a Google' : 'Collega Google'}</button><button class="b" data-az="esci">${icona('log-out')}Esci</button></div></section>
   <section class="carta"><h2>Posta</h2>${S.ruolo === 'titolare' ? (postaAttiva() ? h`<p>${S.errorePosta || `Collegata. Le mail con l’etichetta “${ETICHETTA}” diventano pratiche quando Squilla è aperta su questo dispositivo. L’app vede oggetto, mittente e date, non il testo.`}</p><div class="riga"><button class="b" data-az="guarda-posta">${icona('mail')}Controlla ora</button><button class="b" data-az="scollega-posta">Scollega la posta</button></div>` : h`<p>Le mail con l’etichetta “${ETICHETTA}” possono diventare pratiche, e le risposte approvate partire dalla sua casella. L’app vede oggetto, mittente e date, non il testo.</p><div class="riga"><button class="b" data-az="collega-posta">${icona('mail')}Collega la posta</button></div>`)
     : h`<p>Per aprire le mail dalle pratiche, entri in Gmail nella casella delegata di ${nome('titolare')}, copi l’indirizzo dalla barra del browser e lo incolli qui.</p><form data-invio="casella"><label>Indirizzo della casella delegata<input name="casella" type="url" placeholder="https://mail.google.com/mail/u/0/d/…" value="${mem.leggi('casella')}"></label><button class="b">Salva</button></form>`}</section>
-  ${vInvio()}
+  ${vAgende()}${vInvio()}
   <section class="carta"><h2>Altri dispositivi</h2><p>Con questo codice si collega un altro PC, Mac o telefono, oppure il dispositivo di ${nome(altro())}. Non contiene password: per entrare serve comunque uno dei due account.</p><div class="riga"><button class="b" data-az="copia-codice">${icona('copy')}Copia il codice</button><button class="b" data-az="copia-link">${icona('link')}Copia l’indirizzo</button></div></section>
   <section class="carta"><h2>Protezione dei dati</h2><p>${S.ruolo === 'titolare' ? 'Le regole dell’archivio stabiliscono chi può leggere e modificare. La verifica va eseguita dall’account dell’assistente.' : 'La verifica prova a leggere le note riservate e a cancellare una pratica inesistente: entrambi i tentativi devono essere respinti.'}</p><div class="riga">${S.ruolo === 'assistente' ? h`<button class="b" data-az="verifica">${icona('shield-check')}Verifica la protezione</button>` : h`<button class="b" data-az="copia-regole">${icona('copy')}Copia le regole</button>`}</div></section>` : ''}
   ${vCampanaro()}
@@ -1047,6 +1202,7 @@ function finestraNuova() {
   FIN.innerHTML = h`<div class="scelta"><header><h2>Che cosa aggiungo?</h2><button class="nudo" data-chiudi aria-label="Chiudi">${icona('x')}</button></header>
     <button data-az="nuova-attivita">${icona('list-checks')}<span><strong>Attività</strong><small>Una cosa da fare, con chi e quando</small></span></button>
     <button data-az="nuova-pratica">${icona('folder-open')}<span><strong>Pratica</strong><small>Un invito, un viaggio, un progetto</small></span></button>
+    <button data-az="nuova-mail">${icona('mail')}<span><strong>Mail</strong><small>${S.modo === 'condiviso' ? `Parte da ${config[S.ruolo].email}` : 'Una mail rapida dalla propria casella'}</small></span></button>
     ${geminiAttivo() ? h`<button data-az="gemini-invito">${icona('mail')}<span><strong>Pratica da un testo</strong><small>${motore()} legge un invito e compila la scheda</small></span></button>` : ''}
     ${traduce() ? h`<button data-az="traduci-testo">${icona('languages')}<span><strong>Traduzione</strong><small>Una mail o un messaggio, nella lingua che serve</small></span></button>` : ''}
     <button data-az="nuova-decisione">${icona('bell')}<span><strong>Decisione</strong><small>${S.ruolo === 'assistente' ? 'Una domanda a cui serve una risposta' : 'Una questione da non lasciare in sospeso'}</small></span></button></div>`;
@@ -1115,7 +1271,8 @@ function finestraRisposta(praticaId, d, bozza, fatto) {
     <div class="due"><label>A<input name="a" required value="${b.a}" autocomplete="off"></label><label>Cc<input name="cc" value="${b.cc}" autocomplete="off"></label></div>
     <label>Oggetto<input name="oggetto" required value="${b.oggetto}"></label>
     ${modelli.length ? h`<label>Inserisci dal Manuale<select name="modello"><option value="">Scelga un testo</option>${modelli.map((x) => h`<option value="${x.id}">${x.titolo}</option>`)}</select></label>` : ''}
-    <label>Testo<textarea name="testo" rows="10" required autofocus>${b.testo}</textarea></label>
+    <label>Testo<textarea name="testo" rows="10" required autofocus>
+${b.testo}</textarea></label>
     ${traduce() ? h`<div class="traduci"><span>Traduci in</span>${scegliLingua('lingua-bozza', mem.leggi('linguaScritta') || 'inglese')}<button type="button" class="b" data-az="traduci-bozza">${icona('languages')}Traduci con ${motore()}</button><small id="stato-traduzione" role="status"></small></div>` : ''}
     ${conAllegati ? vAllegati(p, b.allegati || []) : ''}
     <label>Aspetto una risposta entro<input type="date" name="attesaEntro" value="${d?.attesaEntro}"><small>Facoltativo. Crea un promemoria che si chiude quando arriva la risposta.</small></label>`, sola ? 'Invia' : 'Manda in approvazione', (v, f) => {
@@ -1177,14 +1334,14 @@ const AZIONI = {
   ricarica() { ricarica(); }, 'controlla-versione'() { controllaVersione(true); },
   prova() { mem.scrivi('modo', 'prova'); entraProva(); },
   'fine-prova'() { mem.scrivi('modo', config ? 'condiviso' : null); location.hash = ''; location.reload(); },
-  'cambia-ruolo'() { S.ruolo = archivio.ruolo = altro(); S.filtroAttivita = 'tutte'; mem.scrivi('ruoloProva', S.ruolo); segui(); },
+  'cambia-ruolo'() { S.posta = null; caselle.clear(); S.ruolo = archivio.ruolo = altro(); S.filtroAttivita = 'tutte'; mem.scrivi('ruoloProva', S.ruolo); segui(); },
   'mostra-codice'() { schermo(conCodice()); }, 'mostra-config'() { schermo(configura()); }, indietro() { schermo(benvenuto()); },
   prosegui() { mem.scrivi('modo', 'condiviso'); entraCondiviso(); },
   scollega() { mem.scrivi('modo', null); mem.scrivi('config', null); mem.scrivi('agenda', null); location.reload(); },
   google: collegaGoogle,
-  async esci() { if (mem.leggi('push')) await fermaPush(); google.imposta(null); mem.scrivi('agenda', null); S.fermi.forEach((f) => f()); S.fermi = []; await archivio.esci(); location.reload(); },
+  async esci() { if (mem.leggi('push')) await fermaPush(); google.imposta(null); casella().imposta(null); mem.scrivi('agenda', null); S.fermi.forEach((f) => f()); S.fermi = []; await archivio.esci(); location.reload(); },
   nuova: finestraNuova,
-  altro() { FIN.innerHTML = h`<div class="scelta"><header><h2>Altro</h2><button class="nudo" data-chiudi aria-label="Chiudi">${icona('x')}</button></header>${PAGINE.slice(4).map(([k, t, i]) => h`<a href="#/${k}" data-chiudi>${icona(i)}<span><strong>${t}</strong></span></a>`)}</div>`; FIN.showModal(); },
+  altro() { FIN.innerHTML = h`<div class="scelta"><header><h2>Altro</h2><button class="nudo" data-chiudi aria-label="Chiudi">${icona('x')}</button></header>${PAGINE.slice(4).map(([k, t, i]) => k === 'calendario' ? voceCalendario(true) : h`<a href="#/${k}" data-chiudi>${icona(i)}<span><strong>${t}</strong></span></a>`)}</div>`; FIN.showModal(); },
   'nuova-attivita'() { finestraAttivita(null, S.pagina === 'pratica' ? S.id : ''); }, 'modifica-attivita'(b) { finestraAttivita(trova('attivita', b.dataset.id)); },
   'nuova-pratica'() { finestraPratica(); }, 'modifica-pratica'(b) { finestraPratica(trova('pratiche', b.dataset.id)); },
   'nuova-decisione'(b) { finestraDecisione(b.dataset.id || (S.pagina === 'pratica' ? S.id : '')); }, riproponi(b) { const d = trova('decisioni', b.dataset.id); d.bozza ? finestraRisposta(d.praticaId, d) : finestraDecisione(d.praticaId, d); },
@@ -1200,11 +1357,18 @@ const AZIONI = {
   'nuova-tappa'(b) { finestraTappa(b.dataset.id); }, 'modifica-tappa'(b) { const t = trova('tappe', b.dataset.id); finestraTappa(t.praticaId, t); }, 'tappa-agenda'(b) { tappaInAgenda(trova('tappe', b.dataset.id)); },
   async 'togli-tappa'(b) {
     const t = trova('tappe', b.dataset.id), n = V.titoloTappa(t); if (FIN.open) FIN.close();
-    if (t.eventoId && daCampanaro() && !google.pronto) chiediEvento('tappe', t.id);
-    else if (t.eventoId && !await conGoogle(async () => { await google.togliEvento(calendario(), t.eventoId); return true; })) return avviso('La tappa è ancora in agenda, quindi non l’ho tolta.', { errore: true });
-    scrivi([{ in: 'tappe', id: t.id, dati: { archiviata: true, ...(daCampanaro() && !google.pronto ? {} : { eventoId: '' }) } }], voce('ha tolto la tappa', n, t.praticaId)); if (t.eventoId) caricaAgenda();
+    if (t.eventoId && daCampanaro()) chiediEvento('tappe', t.id);
+    else if (t.eventoId && !await conGoogle(async () => { await google.togliEvento(calendarioDi(t), t.eventoId); return true; })) return avviso('La tappa è ancora in agenda, quindi non l’ho tolta.', { errore: true });
+    scrivi([{ in: 'tappe', id: t.id, dati: { archiviata: true, ...(daCampanaro() ? {} : { eventoId: '' }) } }], voce('ha tolto la tappa', n, t.praticaId)); if (t.eventoId) caricaAgenda();
     avviso(`Tolta: ${n}`, { annulla: () => scrivi([{ in: 'tappe', id: t.id, dati: { archiviata: false } }], voce('ha ripristinato', n, t.praticaId)) });
   },
+  'apri-casella': apriCasella, 'nuova-mail'() { finestraMail(); }, 'aggiorna-posta'() { caricaPosta(true); }, 'altre-mail'() { altreMail(); },
+  'vista-posta'(b) { S.posta = { vista: b.dataset.v, q: '', fili: null }; if (S.id) location.hash = '#/posta'; else caricaPosta(true); },
+  'rispondi-mail'(b) { const m = S.posta.messaggi.find((x) => x.id === b.dataset.id); finestraMail(preparaRisposta(m, ioMail(), b.dataset.v, `Il ${D.dataBreve(D.iso(new Date(m.quando)))} alle ${momento(m.quando).split(', ')[1]}`, firmaMail()), b.dataset.v, m.id); },
+  'archivia-mail'(b) { const id = b.dataset.id; muoviFilo(id, 'Archiviata.', () => casella().etichette(id, [], ['INBOX']), () => casella().etichette(id, ['INBOX'], [])); },
+  'cestina-mail'(b) { const id = b.dataset.id; muoviFilo(id, 'Nel cestino.', () => casella().cestina(id), () => casella().ripesca(id)); },
+  'non-letta'(b) { const id = b.dataset.id; muoviFilo(id, 'Segnata da leggere.', () => casella().etichette(id, ['UNREAD'], [])); },
+  'mail-pratica'(b) { mailInPratica(b.dataset.id); }, 'traduci-messaggio'(b) { finestraTraduci('', S.posta.messaggi.find((x) => x.id === b.dataset.id).testo); }, 'scarica-allegato'(b) { scaricaAllegato(b); },
   'nuova-spesa'(b) { finestraSpesa(b.dataset.id); }, 'modifica-spesa'(b) { const s = trova('spese', b.dataset.id); finestraSpesa(s.praticaId, s); },
   'segna-rimborso'(b) { segnaRimborso(b.dataset.id, b.dataset.v); }, 'mail-rimborso'(b) { mailRimborso(b.dataset.id, b.dataset.v); }, 'gemini-viaggio'(b) { finestraGemini('viaggio', b.dataset.id); },
   'csv-spese'() { scaricaFile(V.csvSpese(vivi('spese'), (id) => trova('pratiche', id)?.titolo || ''), 'text/csv;charset=utf-8', `squilla-spese-${oggi()}.csv`); },
@@ -1245,8 +1409,8 @@ const AZIONI = {
   'conferma-evento'(b) { agendaPratica(b.dataset.id, false); },
   async 'togli-evento'(b) {
     const p = trova('pratiche', b.dataset.id);
-    if (daCampanaro() && !google.pronto) return chiediEvento('pratiche', p.id);
-    const ok = await conGoogle(async () => { await google.togliEvento(calendario(), p.eventoId); return true; });
+    if (daCampanaro()) return chiediEvento('pratiche', p.id);
+    const ok = await conGoogle(async () => { await google.togliEvento(calendarioDi(p), p.eventoId); return true; });
     if (ok) { scrivi([{ in: 'pratiche', id: p.id, dati: { eventoId: '', eventoUrl: '', eventoOpzione: false } }], voce('ha tolto dall’agenda', p.titolo, p.id)); caricaAgenda(); }
   },
   async 'crea-cartella'(b) {
@@ -1279,6 +1443,11 @@ const AZIONI = {
   },
   azzera() { conferma('Rimettere i dati di esempio?', 'Le modifiche fatte durante la prova andranno perse.', 'Rimetti', () => archivio.azzera()); },
 };
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-finestra]'); if (a) return finestraFuori(a, e);
+  /* La finestra di Google va aperta dal clic, altrimenti il browser la blocca. */
+  if (e.target.closest('a[href="#/posta"]') && S.modo === 'condiviso' && !casella().pronta) apriCasella();
+});
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-az]'); if (b) { if (FIN.open && b.closest('.scelta')) FIN.close(); AZIONI[b.dataset.az]?.(b); } });
 
 const INVII = {
@@ -1314,6 +1483,7 @@ const INVII = {
     if (v.scriptUrl && !u) return avviso('Non sembra l’indirizzo di uno script: comincia con “https://script.google.com/” e contiene “/projects/”.', { errore: true });
     scrivi([{ in: 'servizio', id: 'impostazioni', dati: { scriptUrl: u } }]); avviso(u ? 'Salvato: ora il pulsante apre il Campanaro.' : 'Indirizzo tolto.');
   },
+  'cerca-posta'(f, v) { S.posta = { ...S.posta, q: v.q, vista: v.q ? '' : 'arrivo', fili: null }; if (S.id) location.hash = '#/posta'; else caricaPosta(true); },
   casella(f, v) { const c = M.leggiCasella(v.casella); if (v.casella && !c) return avviso('Non sembra l’indirizzo di una casella delegata: deve contenere “/d/”.', { errore: true }); mem.scrivi('casella', c || null); avviso('Salvato.'); },
   veloce(f, v) {
     if (!v.riga) return;
@@ -1342,6 +1512,7 @@ document.addEventListener('change', async (e) => {
   if (k === 'stato') cambiaStato(c.dataset.id, c.value);
   if (k === 'invio-diretto') scrivi([{ in: 'servizio', id: 'impostazioni', dati: { invioDiretto: c.checked } }], voce(c.checked ? 'ha permesso l’invio senza approvazione' : 'ha tolto l’invio senza approvazione', nome('assistente')));
   if (k === 'allegato-nuovo') await allegaDalDispositivo(c);
+  if (k === 'mail-file') c.form.aggiungi(c);
   if (k === 'anno') { S.anno = c.value; disegna(); }
   if (k === 'suono') mem.scrivi('suono', c.checked);
   if (k === 'carica') {

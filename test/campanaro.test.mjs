@@ -56,7 +56,8 @@ function mondo(oraIso) {
     if (u.endsWith('/labels')) return risp(200, { labels: [{ id: 'L', name: 'Squilla' }] });
     if (u.includes('/threads?')) return risp(200, { threads: G.fili.map((x) => ({ id: x.id, historyId: x.historyId })) });
     if (u.includes('/threads/')) return risp(200, G.fili.find((x) => u.includes(x.id + '?')));
-    if (u.includes('/events') && !u.includes('?')) { const id = u.split('/events/')[1]; if (o.method === 'get') { const e = G.eventi.find((x) => x.id === id); return e ? risp(200, e) : risp(404, { error: { message: 'Not Found' } }); } G.scritti.push([o.method, id, b]); return o.method === 'delete' ? { getResponseCode: () => 204, getContentText: () => '' } : risp(200, { id: id || 'nuovoev', htmlLink: 'https://cal/x' }); }
+    if (u.includes('/calendars/staff%40x.it/')) { if (!G.staff) return risp(404, { error: { message: 'Not Found' } }); if (G.staff === 'legge' && o.method !== 'get') return risp(403, { error: { message: 'no' } }); if (u.includes('?')) return risp(200, { items: G.eventiStaff || [] }); }
+    if (u.includes('/events') && !u.includes('?')) { const id = u.split('/events/')[1]; if (o.method === 'get') { const e = G.eventi.find((x) => x.id === id); return e ? risp(200, e) : risp(404, { error: { message: 'Not Found' } }); } G.scritti.push([o.method, id, b, u.includes('staff%40') ? 'staff' : 'capo']); return o.method === 'delete' ? { getResponseCode: () => 204, getContentText: () => '' } : risp(200, { id: id || 'nuovoev', htmlLink: 'https://cal/x' }); }
     if (u.includes('calendar')) return risp(200, { items: G.eventi });
     throw new Error(u);
   };
@@ -250,10 +251,10 @@ test('agenda per l’app: privati coperti per l’assistente, scritta solo se ca
 });
 
 test('eventi scritti dallo script: creazione, aggiornamento, tolta, privati protetti', () => {
-  const m = inMail(), q = (o) => { m.metti('richieste/e', { di: 'assistente', tipo: 'evento', raccolta: 'pratiche', rif: 'p', azione: 'metti', opzione: true, corpo: JSON.stringify({ summary: 'Lezione', start: { date: '2027-01-05' }, end: { date: '2027-01-06' }, attendees: [{ email: 'x@y.z' }] }), stato: 'attesa', creatoIl: '2026-12-23T09:00:30Z', ...o }); m.passa('2026-12-23T09:01:00Z'); return m.doc('richieste/e'); };
+  const m = inMail(); m.G.staff = 'scrive'; const q = (o) => { m.metti('richieste/e', { di: 'titolare', tipo: 'evento', raccolta: 'pratiche', rif: 'p', azione: 'metti', opzione: true, corpo: JSON.stringify({ summary: 'Lezione', start: { date: '2027-01-05' }, end: { date: '2027-01-06' }, attendees: [{ email: 'x@y.z' }] }), stato: 'attesa', creatoIl: '2026-12-23T09:00:30Z', ...o }); m.passa('2026-12-23T09:01:00Z'); return m.doc('richieste/e'); };
   assert.match(q().esito.testo, /Opzione segnata/); assert.deepEqual(m.G.scritti[0].slice(0, 2), ['post', undefined]); assert.ok(!('attendees' in m.G.scritti[0][2])); assert.deepEqual([m.doc('pratiche/p').eventoId, m.doc('pratiche/p').eventoOpzione], ['nuovoev', true]);
   m.G.eventi = [{ id: 'nuovoev', status: 'confirmed', start: {}, end: {} }]; q({ opzione: false }); assert.equal(m.G.scritti[1][0], 'patch'); assert.equal(m.doc('pratiche/p').eventoOpzione, false);
-  m.G.eventi[0].visibility = 'private'; assert.match(q().errore, /privato/); assert.equal(q({ di: 'titolare', azione: 'togli', corpo: '' }).stato, 'fatta'); assert.equal(m.G.scritti[2][0], 'delete'); assert.equal(m.doc('pratiche/p').eventoId, ''); assert.match(q({ raccolta: 'riservate' }).errore, /sconosciuta/);
+  m.G.eventi[0].visibility = 'private'; assert.match(q({ di: 'assistente' }).errore, /privato/); assert.equal(q({ azione: 'togli', corpo: '' }).stato, 'fatta'); assert.equal(m.G.scritti[2][0], 'delete'); assert.equal(m.doc('pratiche/p').eventoId, ''); assert.match(q({ raccolta: 'riservate' }).errore, /sconosciuta/);
 });
 test('cartelle e file: nel Drive del titolare, condivisi, con ripiego se la vecchia cartella è chiusa', () => {
   const m = inMail(), q = (o) => { m.metti('richieste/c', { di: 'assistente', praticaId: 'p', stato: 'attesa', creatoIl: '2026-12-23T09:00:30Z', ...o }); m.passa('2026-12-23T09:01:00Z'); return m.doc('richieste/c'); }, pz = () => ['YWJj', 'ZGVm'].forEach((x, n) => m.metti('richieste/z' + n, { di: 'assistente', tipo: 'pezzo', per: 'c', n, testo: x, stato: 'attesa' }));
@@ -262,4 +263,17 @@ test('cartelle e file: nel Drive del titolare, condivisi, con ripiego se la vecc
   const file = () => Object.keys(m.D).filter((k) => k.startsWith('file/')).map((k) => m.doc(k).nome); assert.deepEqual(file(), ['Foto.jpg']);
   m.metti('spese/s', { praticaId: 'p' }); m.G.chiuse = [c]; pz(); assert.equal(q({ tipo: 'carica', nome: 'R.pdf', mime: 'x', pezzi: 2, spesaId: 's' }).esito.testo, 'Ricevuta caricata.'); assert.match(m.doc('spese/s').ricevutaUrl, /caricato01/); assert.notEqual(m.doc('pratiche/p').cartellaId, c); assert.deepEqual(file().sort(), ['Cartella precedente', 'Foto.jpg']);
   pz(); assert.match(q({ tipo: 'carica', pezzi: 3 }).errore, /intero/); assert.match(q({ tipo: 'cartella', scopo: 'allegati' }).errore, /chi decide/); assert.match(q({ tipo: 'cartella', scopo: 'allegati', di: 'titolare' }).esito.testo, /allegati creata/); assert.ok(m.doc('servizio/impostazioni').allegatiId);
+});
+
+test('due agende: si leggono insieme, ognuno scrive nella propria', () => {
+  const ev = (id, h1, o) => ({ id, iCalUID: id, status: 'confirmed', start: { dateTime: `2026-12-23T${h1}:00:00+01:00` }, end: { dateTime: `2026-12-23T${h1}:50:00+01:00` }, ...o });
+  const m = inMail(); m.metti('servizio/impostazioni', { briefingOra: '07:00' }); m.G.staff = 'scrive'; m.G.eventi = [ev('a', '15', { summary: 'Mio' }), ev('c', '17', { summary: 'Comune' })]; m.G.eventiStaff = [ev('b', '15', { summary: 'Suo', visibility: 'private' }), ev('c', '17', { summary: 'Comune' }), ev('d', '10', { summary: 'Radio' })];
+  m.passa('2026-12-23T09:01:00Z'); const l = (r) => JSON.parse(m.doc('briefing/agenda-' + r).eventi).map((x) => [x.summary, x.di]);
+  assert.deepEqual(l('titolare'), [['Radio', 'assistente'], ['Mio', 'titolare'], ['Occupato', 'assistente'], ['Comune', 'titolare']]); assert.equal(l('assistente')[2][0], 'Suo');
+  assert.match(m.doc('briefing/2026-12-23-titolare').sintesi, /4 impegni/); assert.match(m.doc('briefing/2026-12-23-titolare').righe[0].testo, /Si sovrappongono: Mio.*Occupato/);
+  const q = (o) => { m.metti('richieste/e', { di: 'assistente', tipo: 'evento', raccolta: 'pratiche', rif: 'p', azione: 'metti', corpo: '{"summary":"x"}', stato: 'attesa', creatoIl: '2026-12-23T09:00:30Z', ...o }); m.passa('2026-12-23T09:02:00Z'); return m.doc('richieste/e'); };
+  assert.equal(q().stato, 'fatta'); assert.equal(m.G.scritti[0][3], 'staff'); assert.equal(m.doc('pratiche/p').eventoDi, 'assistente');
+  m.G.eventi.push(ev('nuovoev', '18')); q({ di: 'titolare' }); assert.equal(m.G.scritti[1][3], 'staff'); /* resta dov'è nato */
+  m.metti('pratiche/p', { eventoId: '', eventoDi: '' }); m.G.staff = 'legge'; assert.match(q().errore, /staff@x\.it.*apportare modifiche/); q({ di: 'titolare' }); assert.equal(m.G.scritti[2][3], 'capo');
+  m.G.staff = ''; m.passa('2026-12-23T09:20:00Z'); assert.equal(m.doc('briefing/agenda-titolare').manca, true); assert.equal(l('titolare').length, 3);
 });

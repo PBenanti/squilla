@@ -10,7 +10,7 @@ La squilla è la campanella che chiama a raccolta.
 
 [Guida all’uso](https://pbenanti.github.io/squilla/guida.html) · [Prima configurazione](https://pbenanti.github.io/squilla/configurazione.html)
 
-App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si può provare con dati inventati, senza account. Versione 0.6.2.
+App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si può provare con dati inventati, senza account. Versione 0.7.0.
 
 ## Funzioni
 
@@ -21,6 +21,8 @@ App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si 
 | **Pratiche** | Una scheda per ogni invito, viaggio o progetto: dati, decisioni, cose da fare, file, scambi, storia |
 | **Dossier** | Una pagina da leggere o stampare alla vigilia: programma, contatti, tappe, file |
 | **Attività** | Responsabile, scadenza, ricorrenze, risposte attese |
+| **Posta** | La propria casella Gmail per l’uso rapido: leggere, rispondere, scrivere, tradurre, aprire una pratica |
+| **Calendario** | Apre Google Calendar in una finestra a parte |
 | **Viaggi** | Tappe, prenotazioni, spese, ricevute e rimborsi da chiedere o sollecitare |
 | **Verbali** | Appunti di Meet e azioni proposte, riservati finché non vengono condivisi |
 | **Bilancio** | Impegni accettati in un anno: per mese, per tipo, giornate occupate, giorni in viaggio |
@@ -47,6 +49,7 @@ Nessuna compilazione: il repository si pubblica così com’è.
 | `js/viaggi.js`, `js/bilancio.js` | Tappe, spese, rimborsi; bilancio di un anno |
 | `js/archivio.js` | Archivio di prova e archivio condiviso |
 | `js/google.js` | Calendar, Drive e Gmail |
+| `js/gmail.js` | La pagina Posta: lettura e invio dalla propria casella |
 | `js/posta.js` | Composizione delle mail e lettura delle intestazioni |
 | `js/briefing.js` | Regole del briefing del mattino |
 | `js/verbali.js` | Lettura degli appunti di Meet |
