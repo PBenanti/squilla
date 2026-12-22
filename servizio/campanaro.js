@@ -29,11 +29,11 @@ function ogniMinuto() {
     prova('briefing', () => briefing_(p, imp));
     if (ora - Number(p.getProperty('postaAl') || 0) > 5 * 60e3 - 5e3) { p.setProperty('postaAl', String(ora)); prova('posta', posta_); }
     if (ora - Number(p.getProperty('verbaliAl') || 0) > 15 * 60e3 - 5e3) { p.setProperty('verbaliAl', String(ora)); prova('verbali', verbali_); }
-    prova('gemini', () => gemini_(p));
+    prova('modello', () => gemini_(p));
     if (errori.length || ora - Number(p.getProperty('battitoAl') || 0) > 10 * 60e3) { p.setProperty('battitoAl', String(ora)); prova('battito', () => battito_(errori.join(' | ').slice(0, 400))); }
   } finally { chiave.releaseLock(); }
 }
-function battito_(errore) { salva_('servizio', 'stato', { battito: new Date().toISOString(), versione: CONFIG.versione, errore, gemini: !!chiaveGemini_() }); }
+function battito_(errore) { const m = motore_(); salva_('servizio', 'stato', { battito: new Date().toISOString(), versione: CONFIG.versione, errore, gemini: !!m, motore: m ? m.nome : '' }); }
 
 /* ---------- Google ---------- */
 function chiama_(url, metodo, corpo, testoSemplice) {
@@ -224,16 +224,21 @@ function eventoDi_(idDoc, inizio) {
   return l.find((e) => (e.attachments || []).some((a) => a.fileId === idDoc));
 }
 
-/* ---------- Gemini: facoltativo, si attiva con la proprietà dello script GEMINI_KEY ---------- */
-function chiaveGemini_() { return PropertiesService.getScriptProperties().getProperty('GEMINI_KEY'); }
+/* ---------- Claude o Gemini: facoltativo. Si attiva con la proprietà dello script CLAUDE_KEY oppure GEMINI_KEY ---------- */
+function motore_() {
+  const p = PropertiesService.getScriptProperties(), k = (n) => (p.getProperty(n) || '').trim();
+  if (k('CLAUDE_KEY')) return { nome: 'Claude', chiave: k('CLAUDE_KEY'), modello: k('CLAUDE_MODELLO') || 'claude-sonnet-5-6' };
+  if (k('GEMINI_KEY')) return { nome: 'Gemini', chiave: k('GEMINI_KEY'), modello: k('GEMINI_MODELLO') || 'gemini-3.8-flash' };
+  return null;
+}
 function gemini_(p) {
   const l = cerca_('richieste', [['stato', 'EQUAL', 'attesa']], null, 5);
   l.forEach((r) => {
     let esito;
-    try { esito = { stato: 'fatta', esito: controlla(r.tipo, chiediGemini_(p, r.tipo, materiale_(r))) }; }
-    catch (e) { console.warn('gemini', e.message); esito = { stato: 'errore', errore: e.message.slice(0, 300) }; }
+    try { esito = { stato: 'fatta', esito: controlla(r.tipo, chiediModello_(p, r.tipo, materiale_(r))) }; }
+    catch (e) { console.warn('modello', e.message); esito = { stato: 'errore', errore: e.message.slice(0, 300) }; }
     try { scrivi_([{ ...scrittura_('richieste', r.id, { ...esito, testo: '', ...firmato_() }), currentDocument: { exists: true } }]); } catch (e) { if (e.stato !== 404 && e.stato !== 400) throw e; }
-    if (Date.now() - new Date(r.creatoIl) > 9e4) avvisa_(r.di, { titolo: esito.stato === 'fatta' ? 'Gemini ha finito' : 'Gemini non è riuscito', corpo: esito.stato === 'fatta' ? 'Il risultato è da controllare.' : esito.errore, vai: '#/oggi' });
+    if (Date.now() - new Date(r.creatoIl) > 9e4) avvisa_(r.di, { titolo: esito.stato === 'fatta' ? 'La proposta è pronta' : 'La richiesta non è riuscita', corpo: esito.stato === 'fatta' ? 'Il risultato è da controllare.' : esito.errore, vai: '#/oggi' });
   });
 }
 /* Lo script vede tutto l'archivio: qui si controlla che chi chiede abbia diritto a ciò che chiede. */
@@ -254,20 +259,34 @@ function materiale_(r) {
   }
   return d;
 }
-function chiediGemini_(p, tipo, d) {
-  const chiave = chiaveGemini_(), modello = p.getProperty('GEMINI_MODELLO') || 'gemini-3.8-flash', oggi = adesso_().oggi;
-  if (!chiave) throw new Error('Gemini non è attivo: manca la chiave nello script');
-  let uso = JSON.parse(p.getProperty('geminiUsi') || '{}'); if (uso.giorno !== oggi) uso = { giorno: oggi, n: 0 };
+function chiediModello_(p, tipo, d) {
+  const m = motore_(), oggi = adesso_().oggi;
+  if (!m) throw new Error('Non è attivo: manca la chiave nello script');
+  let uso = JSON.parse(p.getProperty('usiModello') || '{}'); if (uso.giorno !== oggi) uso = { giorno: oggi, n: 0 };
   if (uso.n >= 100) throw new Error('Raggiunto il limite di 100 richieste al giorno');
-  uso.n += 1; p.setProperty('geminiUsi', JSON.stringify(uso));
-  const r = UrlFetchApp.fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modello)}:generateContent`, {
-    method: 'post', muteHttpExceptions: true, contentType: 'application/json', headers: { 'x-goog-api-key': chiave },
-    payload: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: domanda(tipo, d) }] }], generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMI[tipo] } }),
+  uso.n += 1; p.setProperty('usiModello', JSON.stringify(uso));
+  const testo = domanda(tipo, d), claude = m.nome === 'Claude';
+  const r = UrlFetchApp.fetch(claude ? 'https://api.anthropic.com/v1/messages' : `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m.modello)}:generateContent`, {
+    method: 'post', muteHttpExceptions: true, contentType: 'application/json',
+    headers: claude ? { 'x-api-key': m.chiave, 'anthropic-version': '2023-06-01' } : { 'x-goog-api-key': m.chiave },
+    payload: JSON.stringify(claude
+      ? { model: m.modello, max_tokens: 8000, messages: [{ role: 'user', content: testo }], output_config: { format: { type: 'json_schema', schema: schemaJson(SCHEMI[tipo]) } } }
+      : { contents: [{ role: 'user', parts: [{ text: testo }] }], generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMI[tipo] } }),
   });
   const stato = r.getResponseCode(); let j = {}; try { j = JSON.parse(r.getContentText()); } catch (e) { /* risposta vuota */ }
-  if (stato !== 200) throw new Error(stato === 429 ? 'Gemini ha raggiunto il limite di richieste: riprovi più tardi' : stato === 402 ? 'Il credito di Gemini è finito: va ricaricato in AI Studio' : stato === 404 ? `Il modello ${modello} non è più disponibile` : `Gemini ha risposto ${stato}: ${j.error ? j.error.message : ''}`);
-  const parti = ((j.candidates || [])[0] || {}).content, t = parti && (parti.parts || []).filter((x) => x.text && !x.thought).map((x) => x.text).join('');
-  if (!t) throw new Error('Gemini non ha dato una risposta');
-  try { return JSON.parse(t); } catch (e) { throw new Error('La risposta di Gemini non è leggibile'); }
+  if (stato !== 200) {
+    const msg = j.error ? j.error.message || '' : '';
+    if (stato === 402 || /credit balance/i.test(msg)) throw new Error(`Il credito di ${m.nome} è finito: va ricaricato`);
+    if (stato === 401 || (stato === 400 && /api key/i.test(msg))) throw new Error(`La chiave di ${m.nome} non è valida`);
+    if (stato === 404) throw new Error(`Il modello ${m.modello} non è disponibile`);
+    if (stato === 429 || stato >= 500) throw new Error(`${m.nome} è occupato: riprovi più tardi`);
+    throw new Error(`${m.nome} ha risposto ${stato}: ${msg}`);
+  }
+  if (j.stop_reason === 'refusal') throw new Error('Claude ha preferito non rispondere a questa richiesta');
+  if (j.stop_reason === 'max_tokens') throw new Error('Il testo è troppo lungo');
+  const parti = claude ? (j.content || []).filter((x) => x.type === 'text') : ((((j.candidates || [])[0] || {}).content || {}).parts || []).filter((x) => x.text && !x.thought);
+  const t = parti.map((x) => x.text).join('');
+  if (!t) throw new Error(`${m.nome} non ha dato una risposta`);
+  try { return JSON.parse(t); } catch (e) { throw new Error(`La risposta di ${m.nome} non è leggibile`); }
 }
 /*LIBRERIE*/

@@ -7,7 +7,7 @@ import { preparaCampanaro, manifesto, VIVO } from './campanaro.js';
 import { manualeIniziale, geminiFinto } from './esempi.js';
 import { SIMBOLI } from './simboli.js';
 
-export const VERSIONE = '0.4.0';
+export const VERSIONE = '0.4.1';
 const $ = (s, r = document) => r.querySelector(s);
 const RADICE = $('#app'), FIN = $('#finestra');
 
@@ -98,7 +98,7 @@ function novita(raccolta, prima, dopo) {
       else if (x.postaNuova && x.postaNuova !== v.postaNuova) n.push([`Nuova mail: ${x.titolo}`, `#/pratica/${x.id}`]);
     }
     if (raccolta === 'verbali' && !v && x.stato === 'nuovo') n.push([io === 'titolare' ? `Verbale pronto: ${x.titolo}` : `${chi} ha condiviso un verbale: ${x.titolo}`, `#/verbale/${x.id}`]);
-    if (raccolta === 'richieste' && v?.stato === 'attesa' && x.stato !== 'attesa') n.push([x.stato === 'fatta' ? 'Gemini ha finito: il risultato è da controllare' : `Gemini non è riuscito: ${x.errore}`, x.tipo === 'verbale' ? `#/verbale/${x.verbaleId}` : '#/oggi']);
+    if (raccolta === 'richieste' && v?.stato === 'attesa' && x.stato !== 'attesa') n.push([x.stato === 'fatta' ? `${motore()} ha finito: il risultato è da controllare` : `${motore()} non è riuscito: ${x.errore}`, x.tipo === 'verbale' ? `#/verbale/${x.verbaleId}` : '#/oggi']);
     if (raccolta === 'commenti' && !v) n.push([`${chi} ha scritto: ${x.testo.slice(0, 80)}`, `#/pratica/${x.praticaId}`]);
   }
   if (n.length > 2) squillo(plurale(n.length, 'novità', 'novità') + ` da ${chi}`, '#/oggi'); else n.forEach((a) => squillo(...a));
@@ -408,7 +408,7 @@ function vCampanaro() {
     <li>Nell’editor sostituisca tutto il contenuto di <code>Codice.gs</code> (o <code>Code.gs</code>) con lo script. <button class="b" data-az="copia-campanaro">${icona('copy')}Copia lo script</button></li>
     <li>Sostituisca il contenuto di <code>appsscript.json</code> con il manifest. <button class="b" data-az="copia-manifesto">${icona('copy')}Copia il manifest</button></li>
     <li>Salvi, scelga la funzione <code>avvia</code>, prema “Esegui” e conceda i permessi.</li></ol>`;
-  const conGemini = h`<details><summary>Gemini: ${s?.gemini ? 'attivo' : 'non attivo'}</summary><p>Compila una pratica da un testo, abbozza le mail, rilegge i verbali. Serve una chiave a pagamento, che resta nello script e non passa da Squilla: <a href="configurazione.html#gemini" target="_blank" rel="noopener">come attivarlo</a>.</p></details>`;
+  const conGemini = h`<details><summary>Assistenza ai testi: ${s?.gemini ? motore() : 'non attiva'}</summary><p>Compila una pratica da un testo, abbozza le mail, rilegge i verbali. Serve una chiave a pagamento di Claude o di Gemini, che resta nello script e non passa da Squilla: <a href="configurazione.html#gemini" target="_blank" rel="noopener">come attivarla</a>.</p></details>`;
   return h`<section class="carta"><h2>Campanaro</h2><p>${vivo ? `Al lavoro: ultimo segnale ${momento(s.battito)}.` : s?.battito ? `Fermo: ultimo segnale ${momento(s.battito)}.` : 'Non ancora installato.'} Manda gli avvisi ad app chiusa, controlla la posta, raccoglie i verbali di Meet e prepara il briefing.</p>
     ${vivo && s.errore ? h`<p class="nota rosso">Ultimo problema: ${s.errore}</p>` : ''}
     ${cond && mio && vivo && s.versione !== VERSIONE ? h`<p>È disponibile una versione nuova dello script: sostituisca in Apps Script sia lo script sia il manifest, salvi ed esegua di nuovo <code>avvia</code>. <button class="b" data-az="copia-campanaro">${icona('copy')}Copia lo script</button> <button class="b" data-az="copia-manifesto">${icona('copy')}Copia il manifest</button></p>` : ''}
@@ -532,7 +532,7 @@ function vPratica() {
         ${stesso.length ? h`<p class="contesto">Stesso giorno: ${stesso.map((e) => (e.ora ? e.ora + ' ' : '') + e.titolo).join('; ')}</p>` : ''}
         ${p.note ? h`<p>${righe(p.note)}</p>` : ''}
         <div class="riga">${posta ? h`<a class="b" href="${posta}" target="_blank" rel="noopener">${icona('mail')}Apri la mail</a>` : p.postaThread && S.ruolo === 'assistente' && S.modo === 'condiviso' ? h`<a class="b" href="#/impostazioni">${icona('mail')}Indichi la casella delegata</a>` : ''}
-        <button class="b" data-az="nuova-risposta" data-id="${p.id}">${icona('pencil')}${p.postaThread ? 'Prepara una risposta' : 'Prepara una mail'}</button>${geminiAttivo() ? h`<button class="b" data-az="gemini-risposta" data-id="${p.id}">${icona('pencil')}Bozza con Gemini</button>` : ''}
+        <button class="b" data-az="nuova-risposta" data-id="${p.id}">${icona('pencil')}${p.postaThread ? 'Prepara una risposta' : 'Prepara una mail'}</button>${geminiAttivo() ? h`<button class="b" data-az="gemini-risposta" data-id="${p.id}">${icona('pencil')}Bozza con ${motore()}</button>` : ''}
         ${p.inizio ? (p.eventoId ? h`<button class="b" data-az="aggiorna-evento" data-id="${p.id}">${icona('calendar-days')}Aggiorna in agenda</button>` : p.stato !== 'rifiutato' ? h`<button class="b" data-az="crea-evento" data-id="${p.id}">${icona('calendar-days')}${pre ? 'Segna un’opzione in agenda' : 'Metti in agenda'}</button>` : '') : ''}
         ${url(p.eventoUrl) ? h`<a class="b" href="${url(p.eventoUrl)}" target="_blank" rel="noopener">${icona('external-link')}Apri l’evento</a>` : ''}</div></section>
       <section><h2>Decisioni</h2>${dec.map(cartaDecisione)}<button class="b" data-az="nuova-decisione" data-id="${p.id}">${icona('bell')}${S.ruolo === 'assistente' ? 'Chiedi una decisione' : 'Aggiungi una questione'}</button></section>
@@ -570,6 +570,7 @@ function cambiaStato(id, stato) {
 }
 
 /* ---------- verbali di Meet ---------- */
+const motore = () => stato()?.motore || 'Gemini';
 const geminiAttivo = () => !!stato()?.gemini && campanaroVivo();
 const verbaliNuovi = () => vivi('verbali').filter((v) => v.stato === 'nuovo').sort((a, b) => b.data.localeCompare(a.data));
 const rigaVerbale = (v) => h`<li><a class="scheda" href="#/verbale/${v.id}"><strong>${v.titolo}</strong><span>${D.dataBreve(v.data, oggi())}${v.stato === 'nuovo' && v.passi?.length ? `, ${plurale(v.passi.length, 'azione proposta', 'azioni proposte')}` : ''}</span>${S.ruolo === 'titolare' ? h`<small>${v.condiviso ? `Condiviso con ${nome('assistente')}` : 'Lo vede solo lei'}</small>` : ''}</a></li>`;
@@ -588,11 +589,11 @@ function vVerbale() {
   ${testa(v.titolo, D.dataLunga(v.data), h`${url(v.url) ? h`<a class="b" href="${url(v.url)}" target="_blank" rel="noopener">${icona('external-link')}Apri in Drive</a>` : ''}${mio ? h`<button class="b" data-az="condividi-verbale" data-id="${v.id}">${v.condiviso ? 'Togli la condivisione' : `Condividi con ${nome('assistente')}`}</button>` : ''}`)}
   <div class="stretta">${v.stato !== 'nuovo' ? h`<p class="quieto">Verbale già lavorato. Il testo completo resta in Drive.</p>` : h`
     <section class="carta"><h2>Azioni proposte</h2>
-      ${r?.stato === 'attesa' ? h`<p class="nota">Gemini sta leggendo gli appunti: di solito basta un minuto.</p>` : r?.stato === 'errore' ? h`<p class="nota rosso">${r.errore}</p>` : r?.stato === 'fatta' ? h`<p class="nota">Elenco ricavato da Gemini: lo controlli prima di confermare.</p>` : ''}
+      ${r?.stato === 'attesa' ? h`<p class="nota">${motore()} sta leggendo gli appunti: di solito basta un minuto.</p>` : r?.stato === 'errore' ? h`<p class="nota rosso">${r.errore}</p>` : r?.stato === 'fatta' ? h`<p class="nota">Elenco ricavato da ${motore()}: lo controlli prima di confermare.</p>` : ''}
       <form data-invio="verbale" data-id="${v.id}" data-r="${r?.stato === 'fatta' ? r.id : ''}">
       ${passi.length ? h`<ul class="proposte">${passi.map((x, i) => h`<li><input type="checkbox" name="si${i}" id="k${k}${i}" data-tieni checked aria-label="Crea questa attività"><div><input name="t${i}" id="t${k}${i}" data-tieni value="${x.testo}" aria-label="Attività"><div class="due"><select name="r${i}" id="r${k}${i}" data-tieni aria-label="Responsabile">${opzioni(persone(), x.responsabile)}</select><input type="date" name="d${i}" id="d${k}${i}" data-tieni value="${x.scadenza}" aria-label="Scadenza"></div></div></li>`)}</ul>` : h`<p class="quieto">Negli appunti non ho riconosciuto azioni già elencate.</p>`}
       <label>Pratica<select name="praticaId" id="p${v.id}" data-tieni>${opzioni(elencoPratiche(), v.praticaId)}</select></label>
-      <div class="riga"><button class="b primo">${passi.length ? 'Crea le attività scelte' : 'Segna come visto'}</button>${passi.length ? h`<button type="button" class="b" data-az="chiudi-verbale" data-id="${v.id}">Chiudi senza creare</button>` : ''}${geminiAttivo() && v.testo && r?.stato !== 'attesa' ? h`<button type="button" class="b" data-az="gemini-verbale" data-id="${v.id}">Rileggi con Gemini</button>` : ''}</div></form></section>
+      <div class="riga"><button class="b primo">${passi.length ? 'Crea le attività scelte' : 'Segna come visto'}</button>${passi.length ? h`<button type="button" class="b" data-az="chiudi-verbale" data-id="${v.id}">Chiudi senza creare</button>` : ''}${geminiAttivo() && v.testo && r?.stato !== 'attesa' ? h`<button type="button" class="b" data-az="gemini-verbale" data-id="${v.id}">Rileggi con ${motore()}</button>` : ''}</div></form></section>
     ${v.testo ? h`<details open><summary>Gli appunti</summary><div class="appunti">${righe(v.testo.replace(/^#+\s*/gm, '').replace(/\*\*/g, '').replace(/\\([[\]\-.*_])/g, '$1'))}</div></details>` : ''}`}
     ${mio ? h`<p><button class="testo rosso" data-az="cancella-verbale" data-id="${v.id}">Cancella da Squilla</button></p>` : ''}</div>`;
 }
@@ -609,13 +610,13 @@ function chiudiVerbale(id, scelti, praticaId) {
 function chiedi(dati) {
   const id = nuovoId();
   scrivi([{ in: 'richieste', id, dati: { ...dati, di: S.ruolo, stato: 'attesa' } }]);
-  avviso('Richiesta inviata a Gemini. Di solito basta un minuto: può continuare a lavorare.');
+  avviso(`Richiesta inviata a ${motore()}. Di solito basta un minuto: può continuare a lavorare.`);
   if (S.modo === 'prova') setTimeout(() => { if (trova('richieste', id)) archivio.scrivi([{ in: 'richieste', id, dati: { stato: 'fatta', testo: '', esito: geminiFinto(dati) } }]); }, 1800);
 }
 const scarta = (id) => scrivi([{ in: 'richieste', id, via: true }]);
 function vRichieste() {
   const l = (S.dati.richieste || []).filter((r) => r.tipo !== 'verbale').sort((a, b) => b.creatoIl.localeCompare(a.creatoIl)), che = { invito: 'la pratica dal testo', risposta: 'la bozza di mail' };
-  return l.map((r) => h`<div class="striscia"><span>${r.stato === 'attesa' ? (Date.now() - new Date(r.creatoIl) > 6e5 ? 'Gemini non risponde da dieci minuti. Controlli il campanaro in Impostazioni.' : `Gemini sta preparando ${che[r.tipo]}…`) : r.stato === 'errore' ? `Gemini non è riuscito: ${r.errore}` : `Gemini ha preparato ${che[r.tipo]}: va controllata.`}</span><span class="riga">${r.stato === 'fatta' ? h`<button class="b" data-az="apri-esito" data-id="${r.id}">Apri</button>` : ''}<button class="testo" data-az="scarta-esito" data-id="${r.id}">${r.stato === 'errore' ? 'Chiudi' : 'Scarta'}</button></span></div>`);
+  return l.map((r) => h`<div class="striscia"><span>${r.stato === 'attesa' ? (Date.now() - new Date(r.creatoIl) > 6e5 ? `${motore()} non risponde da dieci minuti. Controlli il campanaro in Impostazioni.` : `${motore()} sta preparando ${che[r.tipo]}…`) : r.stato === 'errore' ? `${motore()} non è riuscito: ${r.errore}` : `${motore()} ha preparato ${che[r.tipo]}: va controllata.`}</span><span class="riga">${r.stato === 'fatta' ? h`<button class="b" data-az="apri-esito" data-id="${r.id}">Apri</button>` : ''}<button class="testo" data-az="scarta-esito" data-id="${r.id}">${r.stato === 'errore' ? 'Chiudi' : 'Scarta'}</button></span></div>`);
 }
 
 /* ---------- Attività ---------- */
@@ -692,7 +693,7 @@ function finestraNuova() {
   FIN.innerHTML = h`<div class="scelta"><header><h2>Che cosa aggiungo?</h2><button class="nudo" data-chiudi aria-label="Chiudi">${icona('x')}</button></header>
     <button data-az="nuova-attivita">${icona('list-checks')}<span><strong>Attività</strong><small>Una cosa da fare, con chi e quando</small></span></button>
     <button data-az="nuova-pratica">${icona('folder-open')}<span><strong>Pratica</strong><small>Un invito, un viaggio, un progetto</small></span></button>
-    ${geminiAttivo() ? h`<button data-az="gemini-invito">${icona('mail')}<span><strong>Pratica da un testo</strong><small>Gemini legge un invito e compila la scheda</small></span></button>` : ''}
+    ${geminiAttivo() ? h`<button data-az="gemini-invito">${icona('mail')}<span><strong>Pratica da un testo</strong><small>${motore()} legge un invito e compila la scheda</small></span></button>` : ''}
     <button data-az="nuova-decisione">${icona('bell')}<span><strong>Decisione</strong><small>${S.ruolo === 'assistente' ? 'Una domanda a cui serve una risposta' : 'Una questione da non lasciare in sospeso'}</small></span></button></div>`;
   FIN.showModal();
 }
@@ -775,9 +776,9 @@ function finestraRisposta(praticaId, d, bozza, fatto) {
 }
 function finestraGemini(tipo, praticaId) {
   const invito = tipo === 'invito';
-  finestra(invito ? 'Pratica da un testo' : 'Bozza con Gemini', h`${invito ? '' : h`<label>Che cosa vuole dire<textarea name="istruzione" rows="3" required autofocus placeholder="Accetto, chiedo di spostare l’inizio alle 18 e di avere le domande in anticipo"></textarea></label>`}
+  finestra(invito ? 'Pratica da un testo' : `Bozza con ${motore()}`, h`${invito ? '' : h`<label>Che cosa vuole dire<textarea name="istruzione" rows="3" required autofocus placeholder="Accetto, chiedo di spostare l’inizio alle 18 e di avere le domande in anticipo"></textarea></label>`}
     <label>${invito ? 'Testo dell’invito' : 'Mail ricevuta, se serve'}<textarea name="testo" rows="${invito ? 10 : 6}" ${new Html(invito ? 'required autofocus' : '')} placeholder="${invito ? 'Incolli qui la mail o il messaggio' : 'Facoltativo: la incolli da Gmail'}"></textarea></label>
-    <p class="nota">Il testo passa per Gemini e viene cancellato da Squilla appena letto. ${invito ? 'Prima di creare la pratica potrà correggere ogni campo.' : 'La mail non parte: la bozza torna qui da controllare.'}</p>`, 'Chiedi a Gemini', (v) => { chiedi({ tipo, testo: (v.testo || '').slice(0, 30000), istruzione: v.istruzione || '', praticaId: praticaId || '' }); });
+    <p class="nota">Il testo passa per ${motore()} e viene cancellato da Squilla appena letto. ${invito ? 'Prima di creare la pratica potrà correggere ogni campo.' : 'La mail non parte: la bozza torna qui da controllare.'}</p>`, `Chiedi a ${motore()}`, (v) => { chiedi({ tipo, testo: (v.testo || '').slice(0, 30000), istruzione: v.istruzione || '', praticaId: praticaId || '' }); });
 }
 function apriEsito(id) {
   const r = trova('richieste', id), via = () => scarta(id);
