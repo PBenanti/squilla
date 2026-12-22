@@ -6,14 +6,14 @@ export function montaCampanaro(fonti, config, versione) {
     versione, progetto: config.firebase.projectId, nomi: { titolare: config.titolare.nome, assistente: config.assistente.nome },
     email: { titolare: config.titolare.email, assistente: config.assistente.email },
   };
-  return fonti.campanaro.replace('{/*CONFIG*/}', () => JSON.stringify(c, null, 2)).replace('/*LIBRERIE*/', () => [fonti.dominio, fonti.posta, fonti.briefing, fonti.verbali, fonti.gemini].map(spoglia).join('\n'));
+  return fonti.campanaro.replace('{/*CONFIG*/}', () => JSON.stringify(c, null, 2)).replace('/*LIBRERIE*/', () => [fonti.dominio, fonti.posta, fonti.viaggi, fonti.briefing, fonti.verbali, fonti.gemini].map(spoglia).join('\n'));
 }
 export async function preparaCampanaro(config, versione) {
   const f = async (u) => { const r = await fetch(u, { cache: 'no-cache' }); if (!r.ok) throw new Error(u); return r.text(); };
-  const [campanaro, dominio, posta, briefing, verbali, gemini] = await Promise.all(['servizio/campanaro.js', 'js/dominio.js', 'js/posta.js', 'js/briefing.js', 'js/verbali.js', 'js/gemini.js'].map(f));
-  return montaCampanaro({ campanaro, dominio, posta, briefing, verbali, gemini }, config, versione);
+  const [campanaro, dominio, posta, viaggi, briefing, verbali, gemini] = await Promise.all(['servizio/campanaro.js', 'js/dominio.js', 'js/posta.js', 'js/viaggi.js', 'js/briefing.js', 'js/verbali.js', 'js/gemini.js'].map(f));
+  return montaCampanaro({ campanaro, dominio, posta, viaggi, briefing, verbali, gemini }, config, versione);
 }
 export const manifesto = async () => (await fetch('servizio/appsscript.json', { cache: 'no-cache' })).text();
 /* Versione dello script: cambia solo quando cambia lo script, così un aggiornamento dell'app non chiede di reinstallarlo. */
-export const SCRIPT = '0.4.2';
+export const SCRIPT = '0.5.0';
 export const VIVO = 25 * 60e3;

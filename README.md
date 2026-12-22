@@ -10,7 +10,7 @@ La squilla è la campanella che chiama a raccolta.
 
 [Guida all’uso](https://pbenanti.github.io/squilla/guida.html) · [Prima configurazione](https://pbenanti.github.io/squilla/configurazione.html)
 
-App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si può provare con dati inventati, senza account. Versione 0.4.3.
+App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si può provare con dati inventati, senza account. Versione 0.5.0.
 
 ## Funzioni
 
@@ -20,11 +20,13 @@ App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si 
 | **Decisioni** | Domande con una proposta: sì, no, parliamone. Anche le mail da approvare prima dell’invio |
 | **Pratiche** | Una scheda per ogni invito, viaggio o progetto: dati, decisioni, cose da fare, file, scambi, storia |
 | **Attività** | Responsabile, scadenza, ricorrenze, risposte attese |
+| **Viaggi** | Tappe, prenotazioni, spese, ricevute e rimborsi da chiedere o sollecitare |
 | **Verbali** | Appunti di Meet e azioni proposte, riservati finché non vengono condivisi |
+| **Bilancio** | Impegni accettati in un anno: per mese, per tipo, giornate occupate, giorni in viaggio |
 | **Manuale** | Regole d’agenda, biografie, risposte modello, firma, liste tipo |
 | **Registro** | Chi ha fatto che cosa |
 
-La posta entra con un’etichetta di Gmail. Con una chiave di Claude o di Gemini, facoltativa, Squilla compila una pratica da un testo, abbozza le mail e rilegge i verbali.
+La posta entra con un’etichetta di Gmail. Con una chiave di Claude o di Gemini, facoltativa, Squilla compila una pratica da un testo, ricava le tappe da una prenotazione, abbozza le mail e rilegge i verbali.
 
 ## Come funziona
 
@@ -39,7 +41,9 @@ Nessuna compilazione: il repository si pubblica così com’è.
 | File | Contenuto |
 | --- | --- |
 | `js/app.js` | Interfaccia |
-| `js/dominio.js` | Regole di dominio, lettura della riga sola, regole di Firestore |
+| `js/dominio.js` | Regole di dominio, lettura della riga sola |
+| `js/regole.js` | Regole di accesso di Firestore |
+| `js/viaggi.js`, `js/bilancio.js` | Tappe, spese, rimborsi; bilancio di un anno |
 | `js/archivio.js` | Archivio di prova e archivio condiviso |
 | `js/google.js` | Calendar, Drive e Gmail |
 | `js/posta.js` | Composizione delle mail e lettura delle intestazioni |

@@ -1,10 +1,12 @@
 /* Squilla: Copyright (c) 2026 Paolo Benanti. Licenza PolyForm Noncommercial 1.0.0. Vedi LICENSE.md. */
 /* Che cosa si chiede a Claude o a Gemini e come si controlla ciò che risponde. Il risultato è sempre una proposta da confermare. */
 import { TIPI } from './dominio.js';
+import { MEZZI } from './viaggi.js';
 
 const testoS = { type: 'STRING' }, oggettoS = (p) => ({ type: 'OBJECT', properties: p, required: Object.keys(p) });
 export const SCHEMI = {
   invito: oggettoS({ titolo: testoS, tipo: { type: 'STRING', enum: Object.keys(TIPI) }, committente: testoS, contatto: testoS, luogo: testoS, inizio: testoS, fine: testoS, ora: testoS, oraFine: testoS, compenso: testoS, note: testoS }),
+  viaggio: oggettoS({ tappe: { type: 'ARRAY', items: oggettoS({ mezzo: { type: 'STRING', enum: Object.keys(MEZZI) }, da: testoS, a: testoS, data: testoS, ora: testoS, dataFine: testoS, oraFine: testoS, codice: testoS, nota: testoS }) } }),
   risposta: oggettoS({ testo: testoS }),
   verbale: oggettoS({ passi: { type: 'ARRAY', items: oggettoS({ testo: testoS, responsabile: { type: 'STRING', enum: ['titolare', 'assistente'] }, scadenza: testoS }) } }),
 };
@@ -21,6 +23,7 @@ const blocco = (nome, t) => `<<<${nome}\n${String(t || '').replace(/<<<|>>>/g, '
 export function domanda(tipo, d) {
   const chi = `Lavorano insieme ${d.nomi.titolare}, che decide, e ${d.nomi.assistente}, che lo assiste. Oggi è ${d.oggi}.`;
   if (tipo === 'invito') return `${chi}\nEstrai dal testo i dati di un impegno proposto a ${d.nomi.titolare}. ${REGOLA}\nDate nel formato AAAA-MM-GG, ore HH:MM. Se l’anno manca, usa la prima data futura compatibile. "titolo": nome dell’iniziativa, se c’è; altrimenti componi tu un titolo breve con ciò che viene chiesto e chi lo chiede, per esempio “Relazione per la Fondazione Rossi”. Resta vuoto solo se il testo non propone alcun impegno. "contatto": nome, email e telefono di chi scrive. "note": al massimo tre frasi con ciò che viene chiesto, le scadenze e le condizioni.\n${blocco('TESTO', d.testo)}`;
+  if (tipo === 'viaggio') return `${chi}\nIl testo contiene una o più prenotazioni di viaggio. Elenca le tappe in ordine: una per ogni tratta di treno, volo o auto, una per ogni alloggio. ${REGOLA}\nDate nel formato AAAA-MM-GG, ore HH:MM, sempre nell’ora locale scritta nel testo. "da" e "a": città e, se c’è, stazione o aeroporto. Per un alloggio: "a" è il nome con l’indirizzo, "data" e "dataFine" sono arrivo e partenza. "codice": codice di prenotazione. "nota": carrozza e posto, terminal, numero del treno o del volo. Non riportare numeri di documento, di carta o dati di pagamento. Se non ci sono prenotazioni, restituisci un elenco vuoto.\n${blocco('TESTO', d.testo)}`;
   if (tipo === 'verbale') return `${chi}\nLeggi gli appunti di una riunione ed elenca solo le azioni che spettano a ${d.nomi.titolare} o a ${d.nomi.assistente}, comprese quelle dette di passaggio. ${REGOLA}\nOgni azione comincia con un verbo all’infinito ed è comprensibile da sola. "responsabile": "titolare" per ${d.nomi.titolare}, "assistente" per ${d.nomi.assistente}; le cose organizzative senza un nome vanno all’assistente. "scadenza": AAAA-MM-GG solo se risulta dal testo. Se non ci sono azioni, restituisci un elenco vuoto.\n${blocco('APPUNTI', d.testo)}`;
   return `${chi}\nScrivi in italiano il testo di una mail che parte a nome di ${d.nomi.titolare}. ${REGOLA.replace('resta una stringa vuota', 'va indicato nel testo come [da completare: che cosa]')}\nTono cortese e diretto, frasi semplici, niente complimenti di maniera, niente elenchi, niente oggetto. Se la mail ricevuta è in un’altra lingua, rispondi in quella lingua. Chiudi con la firma, se è indicata.\n${blocco('INDICAZIONI', d.istruzione)}\n${blocco('PRATICA', d.pratica)}\n${blocco('MAIL_RICEVUTA', d.testo)}\n${blocco('REGOLE_E_MODELLI', d.manuale)}\n${blocco('FIRMA', d.firma)}`;
 }
@@ -36,6 +39,11 @@ export function controlla(tipo, r) {
     if (!p.titolo && (p.committente || p.inizio || p.luogo)) p.titolo = `${p.tipo === 'altro' ? 'Invito' : TIPI[p.tipo]}${p.committente ? `, ${p.committente}` : p.luogo ? `, ${p.luogo}` : ''}`.slice(0, 200);
     if (!p.titolo) throw new Error('Nel testo non ho riconosciuto un impegno');
     return p;
+  }
+  if (tipo === 'viaggio') {
+    const l = (Array.isArray(o.tappe) ? o.tappe : []).map((x) => x || {}).map((x) => ({ mezzo: MEZZI[x.mezzo] ? x.mezzo : 'altro', da: x.mezzo === 'alloggio' ? '' : s(x.da, 120), a: s(x.a, 200), data: giorno(x.data), ora: orario(x.ora), dataFine: giorno(x.dataFine), oraFine: orario(x.oraFine), codice: s(x.codice, 60), nota: s(x.nota, 300) })).filter((x) => x.data && (x.a || x.da)).slice(0, 20);
+    if (!l.length) throw new Error('Nel testo non ho riconosciuto prenotazioni con una data');
+    return { tappe: l };
   }
   if (tipo === 'verbale') return { passi: (Array.isArray(o.passi) ? o.passi : []).map((x) => ({ testo: s(x && x.testo, 300), responsabile: x && x.responsabile === 'titolare' ? 'titolare' : 'assistente', scadenza: giorno(x && x.scadenza) })).filter((x) => x.testo).slice(0, 30) };
   const t = s(o.testo, 8000); if (!t) throw new Error('Non è arrivato nessun testo');

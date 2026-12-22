@@ -3,7 +3,9 @@
 import { esempi } from './esempi.js';
 
 export const SERVIZIO = ['briefing', 'servizio', 'verbali', 'richieste'];
-export const RACCOLTE = ['pratiche', 'decisioni', 'attivita', 'file', 'manuale', 'commenti', 'registro'];
+export const RACCOLTE = ['pratiche', 'decisioni', 'attivita', 'file', 'manuale', 'commenti', 'tappe', 'spese', 'registro'];
+/* Arrivate con la 0.5.0: finché le regole sono quelle vecchie, l'archivio le rifiuta. */
+export const NUOVE = ['tappe', 'spese'];
 export const nuovoId = () => {
   const a = crypto.getRandomValues(new Uint8Array(15));
   return Array.from(a, (b) => 'abcdefghijklmnopqrstuvwxyzABCDEF0123456789'[b % 42]).join('');

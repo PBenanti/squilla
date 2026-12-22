@@ -1,13 +1,14 @@
 /* Squilla: Copyright (c) 2026 Paolo Benanti. Licenza PolyForm Noncommercial 1.0.0. Vedi LICENSE.md. */
 /* Il briefing del mattino. Solo regole: nessun modello linguistico, ogni riga viene da un dato dell'archivio o dell'agenda. */
 import { giorniFra, piuGiorni, ordineAttivita } from './dominio.js';
+import { righeViaggio } from './viaggi.js';
 
 const inMinuti = (o) => { const [h, m] = o.split(':').map(Number); return h * 60 + m; };
 const conta = (n, uno, molti) => (n === 1 ? uno : `${n} ${molti}`);
 const maiuscola = (s) => s[0].toUpperCase() + s.slice(1);
 const elenca = (l) => (l.length > 3 ? `${l.slice(0, 3).join('; ')} e altre ${l.length - 3}` : l.join('; '));
 
-export function componiBriefing({ oggi, ruolo, eventi, pratiche, decisioni, attivita }) {
+export function componiBriefing({ oggi, ruolo, eventi, pratiche, decisioni, attivita, tappe = [], spese = [] }) {
   const righe = [], di = (testo, vai = '', attenzione = false) => righe.push({ testo, vai, attenzione });
   const vive = (l) => l.filter((x) => !x.archiviata && !x.cancellata);
   const P = vive(pratiche), A = vive(attivita), d = vive(decisioni).filter((x) => x.stato === 'attesa');
@@ -42,6 +43,8 @@ export function componiBriefing({ oggi, ruolo, eventi, pratiche, decisioni, atti
   const silenzi = mie.filter((a) => a.stato === 'attesa' && a.scadenza && a.scadenza <= oggi);
   if (silenzi.length) di(`Risposte che non sono arrivate: ${elenca(silenzi.map((a) => (a.attesaDi ? `${a.attesaDi} (${a.titolo.replace(/^Risposta attesa: /, '')})` : a.titolo)))}.`, '#/attivita', true);
 
+  const viaggio = righeViaggio({ oggi, ruolo, pratiche, tappe, spese });
+  righe.push(...viaggio.filter((r) => r.vai !== '#/viaggi'));
   P.filter((p) => p.inizio === piuGiorni(oggi, 1) && ['accettato', 'confermato'].includes(p.stato)).forEach((p) => {
     const n = aperte(p);
     di(`Domani: ${p.titolo}${p.ora ? ` alle ${p.ora}` : ''}${p.luogo ? `, ${p.luogo}` : ''}.${n ? ` ${n === 1 ? 'Resta una cosa' : `Restano ${n} cose`} da fare.` : ''}`, `#/pratica/${p.id}`, n > 0);
@@ -52,5 +55,6 @@ export function componiBriefing({ oggi, ruolo, eventi, pratiche, decisioni, atti
     if (ferme.length) di(`Richieste non ancora istruite: ${elenca(ferme.map((p) => p.titolo))}.`, '#/pratiche');
     if (senza.length) di(`In valutazione, ma senza una domanda in coda: ${elenca(senza.map((p) => p.titolo))}.`, '#/pratiche');
   }
+  righe.push(...viaggio.filter((r) => r.vai === '#/viaggi'));
   return { sintesi: maiuscola(sintesi.join(', ')) + '.', righe };
 }

@@ -151,7 +151,7 @@ function briefing_(p, imp) {
   const { oggi, ora, giorno } = adesso_(), alle = imp.briefingOra || '07:00';
   if (imp.briefing === false || p.getProperty('briefing') === oggi || ora < alle || Number(ora.slice(0, 2)) - Number(alle.slice(0, 2)) > 5) return;
   if (!imp.fineSettimana && (giorno === 0 || giorno === 6)) return;
-  const eventi = agenda_(oggi), dati = { pratiche: cerca_('pratiche'), decisioni: cerca_('decisioni', [['stato', 'EQUAL', 'attesa']]), attivita: cerca_('attivita') };
+  const eventi = agenda_(oggi), dati = { pratiche: cerca_('pratiche'), decisioni: cerca_('decisioni', [['stato', 'EQUAL', 'attesa']]), attivita: cerca_('attivita'), tappe: cerca_('tappe', [['data', 'GREATER_THAN', piuGiorni(oggi, -1)]]), spese: [...cerca_('spese', [['rimborso', 'EQUAL', 'chiedere']]), ...cerca_('spese', [['rimborso', 'EQUAL', 'chiesto']])] };
   p.setProperty('briefing', oggi);
   ['titolare', 'assistente'].forEach((ruolo) => {
     const visti = ruolo === 'titolare' ? eventi : eventi.map((e) => (e.privato ? { ...e, titolo: 'Occupato', luogo: '' } : e));
@@ -245,7 +245,7 @@ function gemini_(p) {
 function materiale_(r) {
   const d = { nomi: CONFIG.nomi, oggi: adesso_().oggi, testo: r.testo || '' };
   if (!SCHEMI[r.tipo]) throw new Error('Richiesta sconosciuta');
-  if (r.tipo === 'invito' && !d.testo.trim()) throw new Error('Il testo è arrivato vuoto: lo incolli di nuovo');
+  if (['invito', 'viaggio'].includes(r.tipo) && !d.testo.trim()) throw new Error('Il testo è arrivato vuoto: lo incolli di nuovo');
   if (r.tipo === 'verbale') {
     const v = leggiDoc_('verbali', r.verbaleId);
     if (!v || (r.di !== 'titolare' && !v.condiviso)) throw new Error('Questo verbale non è condiviso');

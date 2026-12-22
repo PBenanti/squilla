@@ -1,7 +1,7 @@
 // Prova la logica delle regole traducendole in JavaScript. Non sostituisce la prova nella console Firebase, che ne controlla anche la sintassi.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { regole } from '../js/dominio.js';
+import { regole } from '../js/regole.js';
 const T = 'capo@example.org', A = 'staff@example.org', testo = regole(T, A);
 const js = (e) => e.replace(/(\w+(?:\(\))?(?:\.\w+)*) in (\[[^\]]*\])/g, '$2.includes($1)').replace(/ == /g, ' === ');
 const funzioni = [...testo.matchAll(/function (\w+)\((\w*)\) \{\s*return ([\s\S]*?);\s*\}/g)].map(([, n, a, c]) => `const ${n}=(${a})=>(${js(c)});`).join('\n');
@@ -22,7 +22,7 @@ test('entrano solo i due account verificati', () => {
     assert.ok(!puo('altro@example.org', op, r, { stato: 'attesa' }, { stato: 'attesa' })); assert.ok(!puo(null, op, r, {}, {}));
     assert.ok(!puo(T, op, r, {}, {}, { email_verified: false })); assert.ok(!puo(T, op, r, {}, {}, { firebase: { sign_in_provider: 'password' } }));
   }
-  assert.equal(Object.keys(permessi).length, 13);
+  assert.equal(Object.keys(permessi).length, 15);
 });
 test('note riservate e cancellazioni', () => {
   for (const op of ['read', 'create', 'update', 'delete']) { assert.ok(!puo(A, op, 'riservate', {}, {})); assert.ok(puo(T, op, 'riservate', {}, {})); }

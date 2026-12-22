@@ -68,8 +68,18 @@ export class Google {
     }
     return c;
   }
-  async salvaEvento(calendario, p, opzione) {
-    const base = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendario)}/events`, corpo = Google.corpoEvento(p, opzione);
+  /* Una tappa ha due fusi: quello di partenza e quello di arrivo. L'ora resta quella scritta sul biglietto. */
+  static corpoTappa(t, titolo) {
+    const qui = Intl.DateTimeFormat().resolvedOptions().timeZone, fd = t.fusoDa || qui, c = { summary: titolo, location: (t.mezzo === 'alloggio' ? t.a : t.da) || '', description: [t.codice && `Codice: ${t.codice}`, t.nota].filter(Boolean).join('\n'), status: 'confirmed' };
+    if (!t.ora || t.mezzo === 'alloggio') { c.start = { date: t.data, dateTime: null, timeZone: null }; c.end = { date: piuGiorni(t.dataFine && t.dataFine > t.data ? t.dataFine : t.data, t.mezzo === 'alloggio' && t.dataFine > t.data ? 0 : 1), dateTime: null, timeZone: null }; return c; }
+    c.start = { dateTime: `${t.data}T${t.ora}:00`, date: null, timeZone: fd };
+    const h = Number(t.ora.slice(0, 2));
+    c.end = t.oraFine ? { dateTime: `${t.dataFine || t.data}T${t.oraFine}:00`, date: null, timeZone: t.fusoA || fd }
+      : { dateTime: `${h === 23 ? piuGiorni(t.data, 1) : t.data}T${String((h + 1) % 24).padStart(2, '0')}${t.ora.slice(2)}:00`, date: null, timeZone: fd };
+    return c;
+  }
+  async salvaEvento(calendario, p, opzione, pronto) {
+    const base = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendario)}/events`, corpo = pronto || Google.corpoEvento(p, opzione);
     if (p.eventoId) {
       try { return await this.chiama(`${base}/${encodeURIComponent(p.eventoId)}`, { method: 'PATCH', corpo }); }
       catch (e) { if (![404, 410].includes(e.stato)) throw e; }
