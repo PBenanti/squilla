@@ -31,7 +31,7 @@ function mondo(oraIso) {
       if (q.orderBy) l.sort((a, c) => (val(a[1].quando) < val(c[1].quando) ? -1 : 1));
       return risp(200, l.length ? l.map(([k, d]) => ({ document: { name: 'x/documents/' + k, fields: d } })) : [{ readTime: 'x' }]);
     }
-    if (u.includes('/documents/')) { const d = D[u.split('/documents/')[1]]; return d ? risp(200, { fields: d }) : risp(404, { error: { message: 'Document not found' } }); }
+    if (u.includes('/documents/')) { const d = D[u.split('/documents/')[1]]; return d ? risp(200, { fields: d }) : risp(404, { error: { message: `Document "projects/sq/databases/(default)/documents/${u.split('/documents/')[1]}" not found.` } }); }
     if (u.includes('fcm.')) { if (G.morti.includes(b.message.fid)) return risp(404, { error: { message: 'UNREGISTERED' } }); Object.values(b.message.data).forEach((v) => assert.equal(typeof v, 'string')); inviati.push([b.message.fid, b.message.data.titolo, b.message.data.corpo, b.message.data.conta]); return risp(200, {}); }
     if (u.endsWith('/labels')) return risp(200, { labels: [{ id: 'L', name: 'Squilla' }] });
     if (u.includes('/threads?')) return risp(200, { threads: G.fili.map((x) => ({ id: x.id, historyId: x.historyId })) });
@@ -87,4 +87,10 @@ test('briefing: le righe', () => {
   assert.equal(b.sintesi, '2 impegni, il primo alle 09:00, una decisione in attesa.');
   assert.deepEqual(b.righe.map((r) => r.testo), ['Solo 20 minuti fra A e B, in luoghi diversi.', 'Da decidere entro oggi: Trento.', 'In ritardo: T.', 'Domani: Lezione alle 15:00. Resta una cosa da fare.']);
   assert.equal(componiBriefing({ oggi: '2026-12-23', ruolo: 'assistente', eventi: [], decisioni: [], attivita: [], pratiche: [] }).sintesi, 'Nessun impegno in agenda.');
+});
+test('lo script usa solo la sintassi accettata dall’editor di Apps Script', () => {
+  assert.ok(!/\|\|=|&&=|\?\?=|\d_\d|^\s*(?:import|export)\s|\bawait\s/m.test(codice.replace(/\/\*[\s\S]*?\*\//g, '')));
+});
+test('primo avvio senza impostazioni salvate', () => {
+  const m = mondo('2026-12-23T09:00:00Z'); m.c.avvia(); assert.deepEqual(m.trigger, ['ogniMinuto']); m.passa('2026-12-23T09:01:00Z'); assert.equal(m.doc('servizio/stato').errore, '');
 });

@@ -97,7 +97,7 @@ export function leggiRiga(testo, oggi, ruolo) {
   const orario = (m) => (+m[1] < 24 && +(m[2] || 0) < 60 ? (esito.ora = `${due(+m[1])}:${due(+(m[2] || 0))}`) : null);
   prendi(new RegExp(`${P}(?:entro\\s+)?(?:alle|ore|h)\\s*(\\d{1,2})(?:[:.](\\d{2}))?${F}`, 'iu'), orario)
   || prendi(new RegExp(`${P}(\\d{1,2}):(\\d{2})${F}`, 'u'), orario);
-  esito.data ||= ''; esito.ora ||= '';
+  esito.data = esito.data || ''; esito.ora = esito.ora || '';
   if (esito.ora && !esito.data) esito.data = oggi;
 
   esito.titolo = t.replace(/\s+/g, ' ').replace(/\s+([,.;:])/g, '$1').replace(/^[\s,;:]+|[\s,;:]+$/g, '');
