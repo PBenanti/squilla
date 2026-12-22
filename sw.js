@@ -1,7 +1,7 @@
 /* Squilla: Copyright (c) 2026 Paolo Benanti. Licenza PolyForm Noncommercial 1.0.0. Vedi LICENSE.md. */
 /* Prima la rete, così l'app si aggiorna da sola; la copia locale serve quando manca la connessione. */
-const CACHE = 'squilla-v2';
-const FILE = ['./', 'index.html', 'stile.css', 'manifest.webmanifest', 'js/app.js', 'js/dominio.js', 'js/archivio.js', 'js/google.js', 'js/posta.js', 'js/esempi.js', 'js/simboli.js', 'vendor/firebase.js',
+const CACHE = 'squilla-v3';
+const FILE = ['./', 'index.html', 'stile.css', 'manifest.webmanifest', 'js/app.js', 'js/dominio.js', 'js/archivio.js', 'js/google.js', 'js/posta.js', 'js/campanaro.js', 'js/esempi.js', 'js/simboli.js', 'vendor/firebase.js',
   'vendor/fonts/alegreya-sans-latin-400-normal.woff2', 'vendor/fonts/alegreya-sans-latin-500-normal.woff2', 'vendor/fonts/alegreya-sans-latin-700-normal.woff2', 'vendor/fonts/marcellus-latin-400-normal.woff2',
   'icons/favicon-32.png', 'icons/favicon-notifica-32.png', 'icons/icona-192.png', 'icons/icona-notifica-192.png', 'icons/distintivo-96.png', 'icons/icona.svg', 'icons/icona-notifica.svg', 'guida.html', 'configurazione.html'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILE)).then(() => self.skipWaiting())));
@@ -12,6 +12,17 @@ self.addEventListener('fetch', (e) => {
     if (r.ok) { const copia = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copia)); }
     return r;
   }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || (e.request.mode === 'navigate' ? caches.match('index.html') : Response.error()))));
+});
+/* Avviso dal campanaro. Safari pretende che ogni avviso ricevuto sia mostrato; altrove, con Squilla in primo piano, basta quello interno. */
+self.addEventListener('push', (e) => {
+  let d = {}; try { d = e.data.json().data || {}; } catch { /* avviso senza contenuto */ }
+  const safari = !/Chrome|Chromium|Firefox/.test(self.navigator.userAgent);
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((c) => {
+    const n = Number(d.conta || 0);
+    try { n ? self.navigator.setAppBadge?.(n) : self.navigator.clearAppBadge?.(); } catch { /* non supportato */ }
+    if (!safari && c.some((x) => x.focused)) return null;
+    return self.registration.showNotification(d.titolo || 'Squilla', { body: d.corpo || '', icon: 'icons/icona-notifica-192.png', badge: 'icons/distintivo-96.png', tag: (d.titolo || '') + (d.corpo || ''), data: './' + (/^#\//.test(d.vai || '') ? d.vai : '#/oggi') });
+  }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

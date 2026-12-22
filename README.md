@@ -2,7 +2,7 @@
 
 Agenda, decisioni e pratiche per due persone che lavorano insieme. App web installabile su Windows, Mac, iPhone e Android, collegata a Google Workspace.
 
-Versione 0.2.0: Oggi, Decisioni, Pratiche, Attività, File, Posta, Manuale, Registro.
+Versione 0.3.0: Oggi, Briefing, Decisioni, Pratiche, Attività, File, Posta, Manuale, Registro.
 
 - [Prima configurazione](configurazione.html)
 - [Guida all’uso](guida.html)
@@ -17,6 +17,9 @@ Nessuna compilazione: il repository si pubblica così com’è con GitHub Pages.
 | `js/archivio.js` | Archivio di prova e archivio condiviso |
 | `js/google.js` | Calendar e Drive |
 | `js/posta.js` | Composizione delle mail e lettura delle intestazioni |
+| `js/briefing.js` | Regole del briefing del mattino |
+| `servizio/` | Il campanaro, per Google Apps Script |
+| `js/campanaro.js` | Prepara lo script con la configurazione |
 | `js/app.js` | Interfaccia |
 | `attrezzi/` | Generatori di icone e librerie incluse |
 

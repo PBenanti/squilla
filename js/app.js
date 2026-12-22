@@ -1,12 +1,13 @@
 /* Squilla: Copyright (c) 2026 Paolo Benanti. Licenza PolyForm Noncommercial 1.0.0. Vedi LICENSE.md. */
 import * as D from './dominio.js';
-import { ArchivioProva, ArchivioCondiviso, RACCOLTE, nuovoId } from './archivio.js';
+import { ArchivioProva, ArchivioCondiviso, RACCOLTE, SERVIZIO, nuovoId } from './archivio.js';
 import { Google, AMBITI, AMBITI_POSTA, ETICHETTA, DaRicollegare } from './google.js';
 import * as M from './posta.js';
+import { preparaCampanaro, manifesto, VIVO } from './campanaro.js';
 import { manualeIniziale } from './esempi.js';
 import { SIMBOLI } from './simboli.js';
 
-export const VERSIONE = '0.2.0';
+export const VERSIONE = '0.3.0';
 const $ = (s, r = document) => r.querySelector(s);
 const RADICE = $('#app'), FIN = $('#finestra');
 
@@ -27,11 +28,11 @@ const plurale = (n, uno, molti) => `${n} ${n === 1 ? uno : molti}`;
 
 const S = {
   modo: null, ruolo: null, dati: {}, pronte: new Set(), pagina: 'oggi', id: '',
-  filtroPratiche: 'aperte', cerca: '', filtroAttivita: 'tutte', agenda: mem.leggi('agenda') || null, fermi: [], scartate: new Set(), inPartenza: new Map(), erroreAgenda: '', errorePosta: '',
+  filtroPratiche: 'aperte', cerca: '', filtroAttivita: 'tutte', agenda: mem.leggi('agenda') || null, fermi: [], scartate: new Set(), inPartenza: new Map(), erroreAgenda: '', errorePosta: '', regoleVecchie: false,
 };
 let config = null, archivio = null, google = new Google(), ultimoGiorno = oggi();
 
-const nome = (r) => (S.modo === 'condiviso' && config?.[r]?.nome) || (r === 'titolare' ? 'Professore' : 'Assistente');
+const nome = (r) => (r === 'servizio' ? 'Squilla' : (S.modo === 'condiviso' && config?.[r]?.nome) || (r === 'titolare' ? 'Professore' : 'Assistente'));
 const vivi = (r) => (S.dati[r] || []).filter((x) => !x.archiviata);
 const trova = (r, id) => (S.dati[r] || []).find((x) => x.id === id);
 const altro = () => D.ALTRO[S.ruolo];
@@ -77,7 +78,7 @@ addEventListener('pointerdown', () => { try { audio ||= new AudioContext(); audi
 
 async function squillo(testo, vai) {
   avviso(testo, { vai }); suona();
-  if (document.hidden && 'Notification' in self && Notification.permission === 'granted') {
+  if (document.hidden && !mem.leggi('push') && 'Notification' in self && Notification.permission === 'granted') {
     const r = await navigator.serviceWorker?.getRegistration();
     r?.showNotification('Squilla', { body: testo, icon: 'icons/icona-notifica-192.png', badge: 'icons/distintivo-96.png', tag: vai, data: './' + vai });
   }
@@ -92,7 +93,7 @@ function novita(raccolta, prima, dopo) {
       if (io === 'assistente' && v && v.stato === 'attesa' && x.stato !== 'attesa') n.push([`${x.inviataIl ? 'Inviata' : ESITI[x.stato]}: ${x.domanda}`, '#/decisioni']);
     }
     if (raccolta === 'attivita' && x.responsabile === io && x.stato !== 'fatta' && v?.responsabile !== io) n.push([`${chi} le ha affidato: ${x.titolo}`, '#/attivita']);
-    if (raccolta === 'pratiche' && x.postaThread && io === 'assistente') {
+    if (raccolta === 'pratiche' && x.postaThread && (io === 'assistente' || x.aggiornatoDa === 'servizio')) {
       if (!v) n.push([`Nuova richiesta dalla posta: ${x.titolo}`, `#/pratica/${x.id}`]);
       else if (x.postaNuova && x.postaNuova !== v.postaNuova) n.push([`Nuova mail: ${x.titolo}`, `#/pratica/${x.id}`]);
     }
@@ -138,7 +139,7 @@ function sipario() {
 function segui() {
   S.fermi.forEach((f) => f()); S.fermi = []; S.dati = {}; S.pronte.clear();
   const tutte = S.ruolo === 'titolare' ? [...RACCOLTE, 'riservate'] : RACCOLTE;
-  for (const r of tutte) {
+  for (const r of [...tutte, ...SERVIZIO]) {
     S.fermi.push(archivio.ascolta(r, (v) => {
       const prima = S.dati[r];
       if (r === 'pratiche') { v.filter((x) => x.cancellata).forEach((x) => S.scartate.add(x.postaThread)); v = v.filter((x) => !x.cancellata); }
@@ -147,6 +148,7 @@ function segui() {
       S.pronte.add(r); disegna();
     }, (e) => {
       console.error(r, e);
+      if (e.code === 'permission-denied' && SERVIZIO.includes(r)) { S.regoleVecchie = true; return disegna(); }
       if (e.code === 'permission-denied') avviso(`Le regole dell’archivio non permettono di leggere “${r}”. Vanno pubblicate dalla console Firebase.`, { errore: true });
     }));
   }
@@ -168,6 +170,7 @@ async function entraCondiviso() {
     if (!r) return schermo(problema(`L’account ${u.email} non fa parte di questo spazio di lavoro.`, true));
     if (S.ruolo === r) return;
     S.ruolo = archivio.ruolo = r; segui(); naviga(); caricaAgenda();
+    if (mem.leggi('push')) registraPush().catch((e) => console.warn(e));
   });
 }
 const postaAttiva = () => S.ruolo === 'titolare' && mem.leggi('posta') === true;
@@ -197,8 +200,10 @@ async function caricaAgenda() {
 }
 
 /* ---------- posta: legge le intestazioni dei thread con l'etichetta Squilla ---------- */
+const stato = () => trova('servizio', 'stato'), campanaroVivo = () => !!stato()?.battito && Date.now() - new Date(stato().battito) < VIVO;
 let guardando = false;
 async function guardaPosta(aMano) {
+  if (!aMano && campanaroVivo()) return;
   if (guardando || S.modo !== 'condiviso' || !postaAttiva() || !google.pronto || !S.pronte.has('pratiche') || !navigator.onLine) return;
   guardando = true;
   const nostri = [config.titolare.email, config.assistente.email], fatte = { nuove: 0, mail: 0 };
@@ -271,6 +276,32 @@ async function conGoogle(fn) {
     avviso(e instanceof DaRicollegare ? 'L’autorizzazione è scaduta: ricolleghi Google.' : `Google non ha completato l’operazione: ${e.message}`, { errore: true });
     return null;
   }
+}
+
+/* ---------- avvisi ad app chiusa ---------- */
+async function registraPush(nuovo) {
+  const sw = await navigator.serviceWorker.ready, id = await archivio.registraDispositivo(sw), prima = mem.leggi('push');
+  const u = navigator.userAgent, d = /iPad|Macintosh/.test(u) && navigator.maxTouchPoints > 1 ? 'iPad' : /iPhone/.test(u) ? 'iPhone' : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows' : 'Altro';
+  const ops = [{ in: 'dispositivi', id, sostituisci: true, dati: { ruolo: S.ruolo, nome: d } }];
+  if (prima && prima !== id) ops.push({ in: 'dispositivi', id: prima, via: true });
+  await archivio.scrivi(ops, nuovo ? voce('ha attivato gli avvisi', d) : null);
+  mem.scrivi('push', id);
+}
+async function attivaPush() {
+  if (S.modo !== 'condiviso') return avviso('Nella prova gli avvisi non arrivano ad app chiusa.');
+  const mela = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  if (mela && !navigator.standalone) return avviso('Su iPhone e iPad gli avvisi funzionano solo nell’app installata: Condividi, “Aggiungi alla schermata Home”, poi la apra da lì.', { errore: true });
+  if (!('Notification' in self) || !('serviceWorker' in navigator)) return avviso('Questo browser non riceve avvisi.', { errore: true });
+  if (await Notification.requestPermission() !== 'granted') { disegna(); return avviso('Il permesso per le notifiche non è stato dato. Si cambia dalle impostazioni del dispositivo.', { errore: true }); }
+  avviso('Registro questo dispositivo…');
+  try { await registraPush(true); avviso(campanaroVivo() ? 'Fatto. Entro un minuto arriva un avviso di prova.' : 'Fatto. Gli avvisi cominceranno quando il campanaro sarà attivo.'); }
+  catch (e) { console.error(e); avviso(e.code === 'permission-denied' ? 'Le regole dell’archivio vanno aggiornate prima di attivare gli avvisi.' : e.code === 'non-supportato' ? 'Questo browser non riceve avvisi.' : `Registrazione non riuscita: ${e.message}`, { errore: true }); }
+  disegna();
+}
+async function fermaPush() {
+  const id = mem.leggi('push'); mem.scrivi('push', null);
+  if (id) await Promise.race([archivio.scrivi([{ in: 'dispositivi', id, via: true }]).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
+  await archivio.togliDispositivo?.().catch(() => {}); disegna();
 }
 
 /* ---------- schermate fuori dall'app ---------- */
@@ -361,12 +392,36 @@ const rigaGiornata = (e) => h`<li class="impegno ${e.opzione ? 'opzione' : ''}">
   ${e.pratica ? h`<a href="#/pratica/${e.pratica}">${e.titolo}</a>` : e.url && url(e.url) ? h`<a href="${url(e.url)}" target="_blank" rel="noopener">${e.titolo}</a>` : h`<span>${e.titolo}</span>`}
   ${e.opzione ? h`<em>da confermare</em>` : ''}${e.luogo ? h`<small>${icona('map-pin')}${e.luogo}</small>` : ''}${e.meet ? h`<small><a href="${url(e.meet)}" target="_blank" rel="noopener">Entra in Meet</a></small>` : ''}</div></li>`;
 
+const linkRegole = () => `https://console.firebase.google.com/project/${encodeURIComponent(config.firebase.projectId)}/firestore/rules`;
+const strisciaRegole = () => (S.regoleVecchie && S.ruolo === 'titolare' ? h`<div class="striscia"><span>Questa versione ha bisogno delle nuove regole dell’archivio: le copi, le pubblichi al posto delle precedenti e ricarichi.</span><span class="riga"><button class="b" data-az="copia-regole">Copia le regole</button><a class="b" href="${linkRegole()}" target="_blank" rel="noopener">Apri Firestore</a><button class="b" data-az="ricarica">Ricarica</button></span></div>` : '');
+function vBriefing(g) {
+  const b = (S.dati.briefing || []).find((x) => x.data === g && x.per === S.ruolo);
+  return h`${strisciaRegole()}${b && mem.leggi('briefingLetto') !== g ? h`<section class="briefing"><header><h2>Il briefing di oggi</h2><button class="nudo" data-az="briefing-letto" aria-label="Chiudi il briefing">${icona('x')}</button></header><p class="grande">${b.sintesi}</p>
+    ${b.righe?.length ? h`<ul>${b.righe.map((r) => h`<li class="${r.attenzione ? 'forte' : ''}">${/^#\//.test(r.vai) ? h`<a href="${r.vai}">${r.testo}</a>` : r.testo}</li>`)}</ul>` : ''}</section>` : ''}`;
+}
+function vCampanaro() {
+  const s = stato(), i = trova('servizio', 'impostazioni') || {}, vivo = campanaroVivo(), cond = S.modo === 'condiviso', mio = S.ruolo === 'titolare';
+  const passi = h`<ol class="passi"><li>Apra <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">un nuovo progetto Apps Script</a> con il suo account e lo chiami “Campanaro”.</li>
+    <li>Nelle impostazioni del progetto (l’ingranaggio) attivi “Mostra il file manifest appsscript.json”. In “Progetto Google Cloud” scelga “Cambia progetto” e scriva il numero <code>${config?.firebase.messagingSenderId}</code>.</li>
+    <li>Nell’editor sostituisca tutto il contenuto di <code>Codice.gs</code> (o <code>Code.gs</code>) con lo script. <button class="b" data-az="copia-campanaro">${icona('copy')}Copia lo script</button></li>
+    <li>Sostituisca il contenuto di <code>appsscript.json</code> con il manifest. <button class="b" data-az="copia-manifesto">${icona('copy')}Copia il manifest</button></li>
+    <li>Salvi, scelga la funzione <code>avvia</code>, prema “Esegui” e conceda i permessi.</li></ol>`;
+  return h`<section class="carta"><h2>Campanaro</h2><p>${vivo ? `Al lavoro: ultimo segnale ${momento(s.battito)}.` : s?.battito ? `Fermo: ultimo segnale ${momento(s.battito)}.` : 'Non ancora installato.'} Manda gli avvisi ad app chiusa, controlla la posta ogni cinque minuti e prepara il briefing.</p>
+    ${vivo && s.errore ? h`<p class="nota rosso">Ultimo problema: ${s.errore}</p>` : ''}
+    ${cond && mio && vivo && s.versione !== VERSIONE ? h`<p>È disponibile una versione nuova dello script: la copi al posto della precedente in Apps Script e salvi. <button class="b" data-az="copia-campanaro">${icona('copy')}Copia lo script</button></p>` : ''}
+    ${cond && mio && !S.regoleVecchie ? (vivo ? h`<details><summary>Come reinstallarlo</summary>${passi}</details>` : passi) : ''}
+    ${mio && !S.regoleVecchie ? h`<form data-invio="servizio"><div class="due"><label>Briefing alle<input type="time" name="briefingOra" id="s-ora" data-tieni value="${i.briefingOra || '07:00'}" required></label><span></span></div>
+      <label class="interruttore"><input type="checkbox" name="briefing" ${new Html(i.briefing === false ? '' : 'checked')}>Prepara il briefing</label>
+      <label class="interruttore"><input type="checkbox" name="fineSettimana" ${new Html(i.fineSettimana ? 'checked' : '')}>Anche sabato e domenica</label>
+      <div class="due"><label>Nessun avviso dalle<input type="time" name="silenzioDa" id="s-da" data-tieni value="${i.silenzioDa || ''}"></label><label>alle<input type="time" name="silenzioA" id="s-a" data-tieni value="${i.silenzioA || ''}"></label></div><button class="b">Salva</button></form>` : ''}</section>`;
+}
 function vOggi() {
   const g = oggi(), n = daVedere(), impegni = giornata(g), att = mieUrgenti().sort(D.ordineAttivita);
   const poi = Array.from({ length: 7 }, (_, i) => D.piuGiorni(g, i + 1)).map((d) => [d, giornata(d)]).filter(([, l]) => l.length);
   const ricevute = S.ruolo === 'assistente' ? vivi('pratiche').filter((p) => p.stato === 'ricevuto') : [];
   const ora = new Date().getHours();
   return h`${testa(D.dataLunga(g)[0].toUpperCase() + D.dataLunga(g).slice(1), `${ora < 13 ? 'Buongiorno' : ora < 18 ? 'Buon pomeriggio' : 'Buonasera'}, ${nome(S.ruolo)}.`)}
+  ${vBriefing(g)}
   <form class="veloce" data-invio="veloce"><label class="muto" for="veloce">Nuova attività in una riga</label>${icona('plus')}
     <input id="veloce" name="riga" data-tieni autocomplete="off" placeholder="Chiamare la redazione domani alle 15 ${S.ruolo === 'titolare' ? '@assistente' : '@prof'}"><button class="b primo">Aggiungi</button></form>
   ${S.modo === 'condiviso' && S.ruolo === 'titolare' && google.pronto && (!postaAttiva() || S.errorePosta) && mem.leggi('posta') !== false ? h`<div class="striscia"><span>${S.errorePosta || 'Squilla può aprire una pratica dalle mail con l’etichetta “Squilla”.'}</span><span class="riga"><button class="b" data-az="collega-posta">${S.errorePosta ? 'Riprova' : 'Collega la posta'}</button>${S.errorePosta ? '' : h`<button class="testo" data-az="posta-no">Non ora</button>`}</span></div>` : ''}
@@ -558,8 +613,9 @@ function vImpostazioni() {
     : h`<p>Per aprire le mail dalle pratiche, entri in Gmail nella casella delegata di ${nome('titolare')}, copi l’indirizzo dalla barra del browser e lo incolli qui.</p><form data-invio="casella"><label>Indirizzo della casella delegata<input name="casella" type="url" placeholder="https://mail.google.com/mail/u/0/d/…" value="${mem.leggi('casella')}"></label><button class="b">Salva</button></form>`}</section>
   <section class="carta"><h2>Altri dispositivi</h2><p>Con questo codice si collega un altro PC, Mac o telefono, oppure il dispositivo di ${nome(altro())}. Non contiene password: per entrare serve comunque uno dei due account.</p><div class="riga"><button class="b" data-az="copia-codice">${icona('copy')}Copia il codice</button><button class="b" data-az="copia-link">${icona('link')}Copia l’indirizzo</button></div></section>
   <section class="carta"><h2>Protezione dei dati</h2><p>${S.ruolo === 'titolare' ? 'Le regole dell’archivio stabiliscono chi può leggere e modificare. La verifica va eseguita dall’account dell’assistente.' : 'La verifica prova a leggere le note riservate e a cancellare una pratica inesistente: entrambi i tentativi devono essere respinti.'}</p><div class="riga">${S.ruolo === 'assistente' ? h`<button class="b" data-az="verifica">${icona('shield-check')}Verifica la protezione</button>` : h`<button class="b" data-az="copia-regole">${icona('copy')}Copia le regole</button>`}</div></section>` : ''}
-  <section class="carta"><h2>Avvisi</h2><p>${notifiche === 'granted' ? 'Le notifiche sono attive mentre Squilla è aperta, anche in secondo piano.' : notifiche === 'denied' ? 'Le notifiche sono bloccate nelle impostazioni del browser.' : 'Squilla può avvisare quando è aperta in secondo piano. Le notifiche ad app chiusa arrivano con la terza tappa.'}</p>
-    <div class="riga">${notifiche === 'default' ? h`<button class="b" data-az="notifiche">${icona('bell')}Attiva le notifiche</button>` : ''}<button class="b" data-az="prova-suono">Ascolta la squilla</button><label class="interruttore"><input type="checkbox" data-cambia="suono" ${new Html(mem.leggi('suono') === false ? '' : 'checked')}>Suono</label></div></section>
+  ${vCampanaro()}
+  <section class="carta"><h2>Avvisi</h2><p>${mem.leggi('push') && notifiche === 'granted' ? 'Questo dispositivo riceve gli avvisi anche ad app chiusa.' : notifiche === 'denied' ? 'Le notifiche sono bloccate nelle impostazioni del dispositivo.' : 'Questo dispositivo può ricevere gli avvisi anche ad app chiusa. Su iPhone e iPad serve l’app installata nella schermata Home.'}</p>
+    <div class="riga">${self.SQUILLA_PROVA ? '' : mem.leggi('push') && notifiche === 'granted' ? h`<button class="b" data-az="ferma-push">Disattiva qui</button>` : h`<button class="b" data-az="notifiche">${icona('bell')}Attiva su questo dispositivo</button>`}<button class="b" data-az="prova-suono">Ascolta la squilla</button><label class="interruttore"><input type="checkbox" data-cambia="suono" ${new Html(mem.leggi('suono') === false ? '' : 'checked')}>Suono</label></div></section>
   <section class="carta"><h2>Aspetto</h2><div class="scelte" role="group" aria-label="Tema">${[['auto', 'Come il dispositivo'], ['chiaro', 'Chiaro'], ['scuro', 'Scuro']].map(([k, t]) => h`<button data-az="tema" data-v="${k}" aria-pressed="${String(tema === k)}">${t}</button>`)}</div></section>
   ${S.ruolo === 'titolare' ? h`<section class="carta"><h2>Copia di sicurezza</h2><p>Scarica un file con tutti i dati, comprese le note riservate.</p><div class="riga">${self.SQUILLA_PROVA ? '' : h`<button class="b" data-az="esporta">${icona('download')}Scarica i dati</button>`}${cond ? '' : h`<button class="b" data-az="azzera">Rimetti i dati di esempio</button>`}</div></section>` : ''}
   <section class="carta"><h2>Informazioni</h2><p>Squilla ${VERSIONE}. © 2026 Paolo Benanti. Uso non commerciale secondo la licenza PolyForm Noncommercial 1.0.0. Per la licenza: <a href="mailto:info@paolobenanti.com">info@paolobenanti.com</a>.</p><p class="nota">L’icona e la schermata d’avvio sono una stilizzazione del disegno di Michelangelo per la piazza del Campidoglio.</p>${self.SQUILLA_PROVA ? '' : h`<p><a href="guida.html" target="_blank" rel="noopener">Guida all’uso</a></p>`}</section></div>`;
@@ -675,7 +731,7 @@ const AZIONI = {
   prosegui() { mem.scrivi('modo', 'condiviso'); entraCondiviso(); },
   scollega() { mem.scrivi('modo', null); mem.scrivi('config', null); mem.scrivi('agenda', null); location.reload(); },
   google: collegaGoogle,
-  async esci() { google.imposta(null); mem.scrivi('agenda', null); S.fermi.forEach((f) => f()); S.fermi = []; await archivio.esci(); location.reload(); },
+  async esci() { if (mem.leggi('push')) await fermaPush(); google.imposta(null); mem.scrivi('agenda', null); S.fermi.forEach((f) => f()); S.fermi = []; await archivio.esci(); location.reload(); },
   nuova: finestraNuova,
   altro() { FIN.innerHTML = h`<div class="scelta"><header><h2>Altro</h2><button class="nudo" data-chiudi aria-label="Chiudi">${icona('x')}</button></header>${PAGINE.slice(4).map(([k, t, i]) => h`<a href="#/${k}" data-chiudi>${icona(i)}<span><strong>${t}</strong></span></a>`)}</div>`; FIN.showModal(); },
   'nuova-attivita'() { finestraAttivita(null, S.pagina === 'pratica' ? S.id : ''); }, 'modifica-attivita'(b) { finestraAttivita(trova('attivita', b.dataset.id)); },
@@ -728,7 +784,10 @@ const AZIONI = {
     finestra('Aggiungi un collegamento', h`<label>Indirizzo<input name="url" type="url" required autofocus placeholder="https://"></label><label>Nome<input name="nome" required></label>`, 'Aggiungi', (v) => { scrivi([{ in: 'file', id: nuovoId(), dati: { ...v, praticaId: id } }], voce('ha aggiunto il file', v.nome, id)); });
   },
   tema(b) { mem.scrivi('tema', b.dataset.v); document.documentElement.dataset.tema = b.dataset.v; disegna(); },
-  async notifiche() { await Notification.requestPermission(); disegna(); },
+  notifiche: attivaPush, 'ferma-push': fermaPush, ricarica() { location.reload(); },
+  'briefing-letto'() { mem.scrivi('briefingLetto', oggi()); disegna(); },
+  async 'copia-campanaro'() { try { copia(await preparaCampanaro(config, VERSIONE), 'Script copiato.'); } catch { avviso('Lo script non si scarica: controlli la connessione.', { errore: true }); } },
+  async 'copia-manifesto'() { try { copia(await manifesto(), 'Manifest copiato.'); } catch { avviso('Il manifest non si scarica: controlli la connessione.', { errore: true }); } },
   'prova-suono'() { const p = mem.leggi('suono'); mem.scrivi('suono', true); suona(); mem.scrivi('suono', p); },
   'copia-regole'() { copia(D.regole(config.titolare.email, config.assistente.email), 'Regole copiate.'); },
   'copia-codice'() { copia(D.creaCodice(config), 'Codice copiato.'); }, 'copia-link'() { copia(`${location.origin}${location.pathname}#collega=${D.creaCodice(config)}`, 'Indirizzo copiato.'); },
@@ -747,6 +806,10 @@ const AZIONI = {
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-az]'); if (b) { if (FIN.open && b.closest('.scelta')) FIN.close(); AZIONI[b.dataset.az]?.(b); } });
 
 const INVII = {
+  servizio(f, v) {
+    if (!!v.silenzioDa !== !!v.silenzioA) return avviso('Per il silenzio servono entrambi gli orari.', { errore: true });
+    scrivi([{ in: 'servizio', id: 'impostazioni', dati: { briefingOra: v.briefingOra, briefing: !!v.briefing, fineSettimana: !!v.fineSettimana, silenzioDa: v.silenzioDa, silenzioA: v.silenzioA } }]); avviso('Salvato.');
+  },
   casella(f, v) { const c = M.leggiCasella(v.casella); if (v.casella && !c) return avviso('Non sembra l’indirizzo di una casella delegata: deve contenere “/d/”.', { errore: true }); mem.scrivi('casella', c || null); avviso('Salvato.'); },
   veloce(f, v) {
     if (!v.riga) return;

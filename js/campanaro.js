@@ -1,0 +1,17 @@
+/* Squilla: Copyright (c) 2026 Paolo Benanti. Licenza PolyForm Noncommercial 1.0.0. Vedi LICENSE.md. */
+/* Prepara lo script del campanaro: il codice del servizio, la configurazione e le stesse regole usate dall'app. */
+const spoglia = (s) => s.replace(/^import .*;$/gm, '').replace(/^export (?=(?:const|function|async|class|let))/gm, '');
+export function montaCampanaro(fonti, config, versione) {
+  const c = {
+    versione, progetto: config.firebase.projectId, nomi: { titolare: config.titolare.nome, assistente: config.assistente.nome },
+    email: { titolare: config.titolare.email, assistente: config.assistente.email },
+  };
+  return fonti.campanaro.replace('{/*CONFIG*/}', () => JSON.stringify(c, null, 2)).replace('/*LIBRERIE*/', () => [fonti.dominio, fonti.posta, fonti.briefing].map(spoglia).join('\n'));
+}
+export async function preparaCampanaro(config, versione) {
+  const f = async (u) => { const r = await fetch(u, { cache: 'no-cache' }); if (!r.ok) throw new Error(u); return r.text(); };
+  const [campanaro, dominio, posta, briefing] = await Promise.all(['servizio/campanaro.js', 'js/dominio.js', 'js/posta.js', 'js/briefing.js'].map(f));
+  return montaCampanaro({ campanaro, dominio, posta, briefing }, config, versione);
+}
+export const manifesto = async () => (await fetch('servizio/appsscript.json', { cache: 'no-cache' })).text();
+export const VIVO = 25 * 60e3;

@@ -52,6 +52,16 @@ export function esempi() {
     },
     commenti: { c1: { praticaId: 'p1', testo: 'Ho sentito Marta Lodi: possono registrare, ma chiedono la liberatoria in anticipo.', ...base(A, 4) } },
     riservate: {},
+    briefing: {
+      b1: { per: T, data: oggi, sintesi: '2 impegni, il primo alle 10:00, 3 decisioni in attesa.', righe: [
+        { testo: 'Solo 20 minuti fra Consiglio e Ricevimento, in luoghi diversi.', vai: '', attenzione: true },
+        { testo: 'Da decidere entro oggi: Va bene spostare il ricevimento studenti a giovedì.', vai: '#/decisioni', attenzione: true },
+        { testo: 'Domani: Seminario sui sistemi di decisione alle 15:00, Aula magna. Restano 2 cose da fare.', vai: '#/pratica/p3', attenzione: true }], ...base('servizio', 3) },
+      b2: { per: A, data: oggi, sintesi: '2 impegni, il primo alle 10:00.', righe: [
+        { testo: 'In ritardo: Sollecitare il rimborso di Lione.', vai: '#/attivita', attenzione: true },
+        { testo: 'Domani: Seminario sui sistemi di decisione alle 15:00, Aula magna. Restano 2 cose da fare.', vai: '#/pratica/p3', attenzione: true }], ...base('servizio', 3) },
+    },
+    servizio: { stato: { battito: new Date().toISOString(), versione: 'prova', errore: '' }, impostazioni: { briefingOra: '07:00' } },
     registro: {
       r1: { chi: A, quando: ora(5), azione: 'ha chiesto una decisione', oggetto: 'Accettiamo il Festival di Valchiara?', rif: 'p1' },
       r2: { chi: T, quando: ora(26), azione: 'ha risposto sì', oggetto: 'Quale foto mandiamo per la locandina del seminario?', rif: 'p3' },

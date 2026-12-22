@@ -15,14 +15,14 @@ const ORA = {};
 function puo(email, op, r, vecchio, nuovo, extra = {}) {
   const e = permessi[r]?.[op]; if (!e) return false;
   const request = { auth: email && { token: { email, email_verified: true, firebase: { sign_in_provider: 'google.com' }, ...extra } }, time: ORA, resource: { data: mappa(nuovo) } };
-  return new Function('request', 'resource', `${funzioni}\nreturn !!(${e});`)(request, { data: mappa(vecchio) });
+  return new Function('request', 'resource', 'id', `${funzioni}\nreturn !!(${e});`)(request, { data: mappa(vecchio) }, extra.id);
 }
 test('entrano solo i due account verificati', () => {
   for (const r of Object.keys(permessi)) for (const op of ['read', 'create', 'update', 'delete']) {
     assert.ok(!puo('altro@example.org', op, r, { stato: 'attesa' }, { stato: 'attesa' })); assert.ok(!puo(null, op, r, {}, {}));
     assert.ok(!puo(T, op, r, {}, {}, { email_verified: false })); assert.ok(!puo(T, op, r, {}, {}, { firebase: { sign_in_provider: 'password' } }));
   }
-  assert.equal(Object.keys(permessi).length, 8);
+  assert.equal(Object.keys(permessi).length, 11);
 });
 test('note riservate e cancellazioni', () => {
   for (const op of ['read', 'create', 'update', 'delete']) { assert.ok(!puo(A, op, 'riservate', {}, {})); assert.ok(puo(T, op, 'riservate', {}, {})); }
@@ -41,4 +41,10 @@ test('registro e messaggi non si falsificano', () => {
   assert.ok(puo(A, 'create', 'registro', null, { chi: 'assistente', quando: ORA })); assert.ok(!puo(A, 'create', 'registro', null, { chi: 'titolare', quando: ORA })); assert.ok(!puo(T, 'create', 'registro', null, { chi: 'titolare', quando: 'ieri' }));
   for (const op of ['update', 'delete']) assert.ok(!puo(T, op, 'registro', {}, {}));
   assert.ok(!puo(A, 'create', 'commenti', null, { creatoDa: 'titolare' })); assert.ok(!puo(T, 'update', 'commenti', {}, {}));
+});
+test('dispositivi, briefing e servizio', () => {
+  for (const op of ['read', 'delete']) { assert.ok(puo(A, op, 'dispositivi', { ruolo: 'assistente' }, {})); assert.ok(!puo(A, op, 'dispositivi', { ruolo: 'titolare' }, {})); }
+  assert.ok(!puo(A, 'create', 'dispositivi', null, { ruolo: 'titolare' })); assert.ok(!puo(A, 'update', 'dispositivi', { ruolo: 'titolare' }, { ruolo: 'assistente' }));
+  assert.ok(puo(A, 'read', 'briefing', { per: 'assistente' })); assert.ok(!puo(A, 'read', 'briefing', { per: 'titolare' })); assert.ok(!puo(T, 'create', 'briefing', null, { per: 'titolare' }));
+  assert.ok(puo(T, 'update', 'servizio', {}, {}, { id: 'impostazioni' })); assert.ok(!puo(T, 'update', 'servizio', {}, {}, { id: 'stato' })); assert.ok(!puo(A, 'update', 'servizio', {}, {}, { id: 'impostazioni' }));
 });

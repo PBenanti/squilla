@@ -76,6 +76,9 @@ section{margin-bottom:2rem}.stretta{max-width:46rem}.quieto{color:var(--quieto)}
 .risposte.quattro{grid-template-columns:1.6fr 1fr 1fr 1.2fr}.risposte .b{padding-inline:.6rem;text-align:center}
 .lettera{padding:1rem 1.1rem;border:1px solid var(--linea);border-radius:10px;display:grid;gap:.75rem;max-height:22rem;overflow-y:auto;overflow-wrap:anywhere}
 
+.briefing{background:var(--blu);color:var(--crema);border-radius:16px;padding:1.1rem 1.4rem 1.4rem}.briefing header{display:flex;justify-content:space-between;align-items:center}.briefing h2{margin:0;color:var(--bronzo)}.briefing .nudo{color:var(--bronzo);margin-right:-.6rem}.briefing ul{display:grid;gap:.5rem;margin-top:.9rem}.briefing li{display:grid;grid-template-columns:1.1rem 1fr}.briefing li::before{content:'';width:8px;height:9px;border-radius:50%;margin-top:.5em;background:var(--bronzo);opacity:.55}.briefing .forte::before{background:var(--oro);opacity:1}.briefing a{color:inherit}
+.passi{list-style:decimal;padding-left:1.3rem;display:grid;gap:.7rem}code{font:.9em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+
 .strumenti{display:flex;flex-wrap:wrap;gap:.9rem;justify-content:space-between;margin-bottom:1.5rem}
 .scelte{display:flex;flex-wrap:wrap;gap:.25rem;padding:.25rem;border-radius:12px;background:var(--rilievo);width:fit-content}.scelte button{min-height:36px;padding:.2rem .9rem;border-radius:9px;font-weight:500}.scelte [aria-pressed=true]{background:var(--carta)}
 .cerca{position:relative;flex:0 1 17rem}.cerca .ico{position:absolute;left:.8rem;top:13px;color:var(--quieto)}.cerca input{padding-left:2.5rem;margin:0}
