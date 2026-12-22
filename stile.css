@@ -175,3 +175,11 @@ dl>div{grid-template-columns:1fr;gap:0}input:not([type=checkbox]),select,textare
 .guida .pagina details{border-top:1px solid var(--linea)}.guida .pagina details summary{color:var(--testo);font-weight:500;padding:.55rem 0}
 @media(max-width:900px){.guida{display:block}.indice{position:static;height:auto}.indice .sotto{display:none}}@media(max-width:640px){.ruoli,.affianco{grid-template-columns:minmax(0,1fr)}.affianco figure{max-width:17rem}}
 @media print{.indice{display:none}.guida{display:block}}
+
+/* App installata su telefono o tablet: non ci sono i pulsanti del browser, quindi il ritorno resta sempre in vista */
+.ritorno{display:none}
+@media (display-mode:standalone) and (pointer:coarse){
+.ritorno{display:flex;align-items:center;min-height:48px;position:sticky;top:0;z-index:5;grid-column:1/-1;padding:env(safe-area-inset-top) 1.25rem 0;background:var(--blu);color:var(--crema);font-weight:700;text-decoration:none;box-shadow:0 1px 0 #ffffff26}
+.indice{top:48px;height:calc(100vh - 48px)}.guida figure a{pointer-events:none}:target,.guida [id]{scroll-margin-top:64px}}
+@media (display-mode:standalone) and (pointer:coarse) and (max-width:900px){.indice{position:static;height:auto}.indice .casa{display:none}}
+@media print{.ritorno{display:none!important}}
