@@ -22,5 +22,5 @@ export function indirizzoScript(t) {
   } catch { return ''; }
 }
 /* Versione dello script: cambia solo quando cambia lo script, così un aggiornamento dell'app non chiede di reinstallarlo. */
-export const SCRIPT = '0.6.1';
+export const SCRIPT = '0.6.2';
 export const VIVO = 25 * 60e3;

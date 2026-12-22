@@ -80,9 +80,9 @@ function doc_(f) { return Object.fromEntries(Object.entries(f || {}).map(([k, v]
 function leggiDoc_(raccolta, id) {
   try { return doc_(chiama_(`${FS_}/${raccolta}/${encodeURIComponent(id)}`).fields); } catch (e) { if (e.stato === 404 && !/does not exist/i.test(e.message)) return null; throw e; }
 }
-function cerca_(raccolta, filtri, ordine, limite) {
+function cerca_(raccolta, filtri, ordine, limite, campi) {
   const f = (filtri || []).map(([c, op, v]) => ({ fieldFilter: { field: { fieldPath: c }, op, value: a_(v) } }));
-  const q = { from: [{ collectionId: raccolta }], ...(f.length ? { where: f.length === 1 ? f[0] : { compositeFilter: { op: 'AND', filters: f } } } : {}), ...(ordine ? { orderBy: [{ field: { fieldPath: ordine } }] } : {}), ...(limite ? { limit: limite } : {}) };
+  const q = { ...(campi ? { select: { fields: campi.map((c) => ({ fieldPath: c })) } } : {}), from: [{ collectionId: raccolta }], ...(f.length ? { where: f.length === 1 ? f[0] : { compositeFilter: { op: 'AND', filters: f } } } : {}), ...(ordine ? { orderBy: [{ field: { fieldPath: ordine } }] } : {}), ...(limite ? { limit: limite } : {}) };
   return chiama_(FS_ + ':runQuery', 'post', { structuredQuery: q }).filter((r) => r.document).map((r) => ({ id: r.document.name.split('/').pop(), ...doc_(r.document.fields) }));
 }
 function scrittura_(raccolta, id, dati, nuovo) {
@@ -259,13 +259,18 @@ function motore_() {
 }
 /* Le richieste dell'app, nell'ordine di arrivo. Restituisce quante ne ha lavorate. */
 function richieste_(p, imp) {
-  const l = cerca_('richieste', [['stato', 'EQUAL', 'attesa']]).filter((r) => r.tipo !== 'pezzo').sort((a, b) => String(a.creatoIl).localeCompare(String(b.creatoIl))).slice(0, 5);
+  /* Prima solo i tipi: i pezzi di un file in arrivo pesano, e si leggono quando servono. */
+  const l = cerca_('richieste', [['stato', 'EQUAL', 'attesa']], null, null, ['tipo', 'creatoIl']).filter((r) => r.tipo !== 'pezzo').sort((a, b) => String(a.creatoIl).localeCompare(String(b.creatoIl))).slice(0, 5)
+    .map((r) => { const d = leggiDoc_('richieste', r.id); return d && { ...d, id: r.id }; }).filter(Boolean);
   cerca_('richieste', [['stato', 'EQUAL', 'inviando']]).forEach((r) => chiudi_(r, { stato: 'errore', errore: 'L’invio si è interrotto: controlli nella posta inviata se la mail è partita' }));
   l.forEach((r) => {
     let esito;
     try {
       if (r.tipo === 'invio') { invio_(r, imp); scrivi_([{ delete: `${BASE_}/richieste/${r.id}` }]); return; }
       if (r.tipo === 'copia') esito = { testo: copia_().detto };
+      else if (r.tipo === 'evento') esito = { testo: evento_(r) };
+      else if (r.tipo === 'cartella') esito = nuovaCartella_(r);
+      else if (r.tipo === 'carica') esito = carica_(r);
       else if (r.tipo === 'ripristino') esito = { testo: ripristina_(r) };
       else if (r.tipo === 'allegati') { elencaAllegati_(leggiDoc_('servizio', 'impostazioni') || {}); esito = { testo: 'Elenco degli allegati aggiornato.' }; }
       else { const d = materiale_(r); esito = { ...controlla(r.tipo, chiediModello_(p, r.tipo, d)), ...(d.mail || {}), ...(d.tagliato ? { tagliato: true } : {}) }; }
@@ -349,6 +354,80 @@ function elencaAllegati_(imp) {
   if (!prima || prima.cartellaId !== id || prima.errore !== errore || JSON.stringify((prima.voci || []).map((x) => [x.id, x.nome, x.peso, x.cartella])) !== JSON.stringify(voci.map((x) => [x.id, x.nome, x.peso, x.cartella]))) salva_('servizio', 'allegati', { cartellaId: id, voci, errore, ...firmato_() });
 }
 
+/* ---------- scritture in agenda e in Drive per conto dell'app: così il permesso si dà una volta sola ---------- */
+function pezzi_(r) {
+  const l = cerca_('richieste', [['per', 'EQUAL', r.id]]).filter((x) => x.tipo === 'pezzo' && x.di === r.di).sort((a, b) => a.n - b.n);
+  l.forEach((x) => scrivi_([{ delete: `${BASE_}/richieste/${x.id}` }]));
+  if (!l.length || l.length !== r.pezzi) throw new Error('Il file non è arrivato intero: riprovi');
+  return l.map((x) => x.testo).join('');
+}
+function evento_(r) {
+  const C = 'https://www.googleapis.com/calendar/v3/calendars/primary/events', tappa = r.raccolta === 'tappe';
+  if (!tappa && r.raccolta !== 'pratiche') throw new Error('Richiesta sconosciuta');
+  const x = leggiDoc_(r.raccolta, r.rif); if (!x) throw new Error('La voce non c’è più');
+  const id = x.eventoId, nome = tappa ? titoloTappa(x) : x.titolo, pratica = tappa ? x.praticaId : r.rif; let c = null;
+  if (id) {
+    try { c = chiama_(`${C}/${encodeURIComponent(id)}`); if (c.status === 'cancelled') c = null; } catch (e) { if (e.stato !== 404 && e.stato !== 410) throw e; }
+    if (c && r.di !== 'titolare' && ['private', 'confidential'].includes(c.visibility)) throw new Error('Questo evento è privato: lo può cambiare solo chi decide');
+  }
+  if (r.azione === 'togli') {
+    if (c) chiama_(`${C}/${encodeURIComponent(id)}`, 'delete');
+    scrivi_([scrittura_(r.raccolta, r.rif, { eventoId: '', ...(tappa ? {} : { eventoUrl: '', eventoOpzione: false }), ...firmato_() }), voce_('ha tolto dall’agenda', nome, pratica, r.di)]);
+    copiaAgenda_(); return `Tolto dall’agenda: ${nome}.`;
+  }
+  let dato; try { dato = JSON.parse(r.corpo); } catch (e) { throw new Error('L’evento non è leggibile'); }
+  const corpo = {}; ['summary', 'location', 'description', 'status', 'start', 'end', 'extendedProperties'].forEach((k) => { if (dato[k] !== undefined) corpo[k] = dato[k]; });
+  const e = c ? chiama_(`${C}/${encodeURIComponent(id)}`, 'patch', corpo) : chiama_(C, 'post', corpo);
+  scrivi_([scrittura_(r.raccolta, r.rif, { eventoId: e.id, ...(tappa ? {} : { eventoUrl: e.htmlLink || '', eventoOpzione: !!r.opzione }), ...firmato_() }), voce_(r.opzione ? 'ha segnato un’opzione in agenda' : c ? 'ha aggiornato l’agenda' : 'ha messo in agenda', nome, pratica, r.di)]);
+  copiaAgenda_(); return `${r.opzione ? 'Opzione segnata in agenda' : 'Agenda aggiornata'}: ${nome}.`;
+}
+/* Le cartelle nascono nel Drive di chi decide, dentro “Squilla, pratiche”, e si condividono con chi assiste. */
+function creaCartella_(nome) {
+  const p = PropertiesService.getScriptProperties(), TIPO = 'application/vnd.google-apps.folder'; let radice = p.getProperty('radice');
+  if (radice) { try { if (chiama_(`${DRIVE_}/${radice}?fields=id,trashed`).trashed) radice = ''; } catch (e) { if (e.stato !== 404) throw e; radice = ''; } }
+  if (!radice) { radice = chiama_(`${DRIVE_}?fields=id`, 'post', { name: 'Squilla, pratiche', mimeType: TIPO }).id; p.setProperty('radice', radice); }
+  const c = chiama_(`${DRIVE_}?fields=id,webViewLink`, 'post', { name: String(nome).slice(0, 200), mimeType: TIPO, parents: [radice] });
+  let condivisa = true; try { chiama_(`${DRIVE_}/${c.id}/permissions?sendNotificationEmail=false`, 'post', { role: 'writer', type: 'user', emailAddress: CONFIG.email.assistente }); } catch (e) { condivisa = false; console.warn('condivisione', e.message); }
+  return { id: c.id, url: c.webViewLink || `https://drive.google.com/drive/folders/${c.id}`, condivisa };
+}
+function cartellaPratica_(id, p, di) {
+  const c = creaCartella_([p.inizio, p.titolo].filter(Boolean).join(' ')), w = [];
+  if (p.cartellaId) w.push(scrittura_('file', `c${Utilities.getUuid().replace(/-/g, '')}`, { nome: 'Cartella precedente', url: p.cartellaUrl || `https://drive.google.com/drive/folders/${p.cartellaId}`, praticaId: id, ...firmato_(true) }));
+  scrivi_([...w, scrittura_('pratiche', id, { cartellaId: c.id, cartellaUrl: c.url, ...firmato_() }), voce_('ha creato la cartella', p.titolo, id, di)]);
+  return c;
+}
+function nuovaCartella_(r) {
+  const avviso = (c) => (c.condivisa ? '' : ' Va condivisa a mano da Drive.');
+  if (r.scopo === 'allegati') {
+    if (r.di !== 'titolare') throw new Error('Questa cartella la crea chi decide');
+    const c = creaCartella_('Allegati standard'); salva_('servizio', 'impostazioni', { allegatiId: c.id, ...firmato_() }); elencaAllegati_({ allegatiId: c.id });
+    return { testo: `Cartella degli allegati creata.${avviso(c)}` };
+  }
+  const p = leggiDoc_('pratiche', r.praticaId); if (!p) throw new Error('La pratica non c’è più');
+  if (p.cartellaId) return { testo: 'La cartella c’era già.' };
+  return { testo: `Cartella creata.${avviso(cartellaPratica_(r.praticaId, p, r.di))}` };
+}
+function carica_(r) {
+  const dati = pezzi_(r), p = leggiDoc_('pratiche', r.praticaId); if (!p) throw new Error('La pratica non c’è più');
+  if (!/^[A-Za-z0-9+/]+=*$/.test(dati)) throw new Error('Il file non è leggibile');
+  const nome = String(r.nome || 'File').replace(/[\r\n]/g, ' ').slice(0, 200), mime = /^[\w.+-]+\/[\w.+-]+$/.test(r.mime) ? r.mime : 'application/octet-stream';
+  const manda = (cartella) => {
+    const conf = 'squillafile' + Utilities.getUuid().replace(/-/g, '');
+    return leggiRisposta_(UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,webViewLink', {
+      method: 'post', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, contentType: `multipart/related; boundary=${conf}`,
+      payload: `--${conf}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name: nome, parents: [cartella] })}\r\n--${conf}\r\nContent-Type: ${mime}\r\nContent-Transfer-Encoding: base64\r\n\r\n${dati}\r\n--${conf}--`,
+    }));
+  };
+  let f;
+  /* In una cartella nata dal browser lo script può non avere accesso: ne apre una sua e tiene il collegamento all'altra. */
+  try { f = manda(p.cartellaId || cartellaPratica_(r.praticaId, p, r.di).id); }
+  catch (e) { if (!p.cartellaId || (e.stato !== 403 && e.stato !== 404)) throw e; f = manda(cartellaPratica_(r.praticaId, p, r.di).id); }
+  const url = f.webViewLink || `https://drive.google.com/file/d/${f.id}/view`;
+  if (r.spesaId) { if (leggiDoc_('spese', r.spesaId)) salva_('spese', r.spesaId, { ricevutaUrl: url, ...firmato_() }); }
+  else scrivi_([scrittura_('file', `f${Utilities.getUuid().replace(/-/g, '')}`, { nome, url, praticaId: r.praticaId, ...firmato_(true) }), voce_('ha caricato', nome, r.praticaId, r.di)]);
+  return { testo: r.spesaId ? 'Ricevuta caricata.' : `Caricato: ${nome}.`, id: f.id, nome };
+}
+
 /* ---------- lettura di una mail da tradurre: solo thread con l'etichetta Squilla, il testo originale non si conserva ---------- */
 function leggiMail_(p) {
   if (!p || !p.postaThread || !/^[\w-]+$/.test(p.postaThread)) throw new Error('A questa pratica non è collegata nessuna mail: incolli il testo');
@@ -390,10 +469,7 @@ function ripristina_(r) {
     if (x.getResponseCode() !== 200) throw new Error('La copia non si trova più in Drive');
     testo = x.getContentText();
   } else {
-    const l = cerca_('richieste', [['per', 'EQUAL', r.id]]).filter((x) => x.tipo === 'pezzo' && x.di === 'titolare').sort((a, b) => a.n - b.n);
-    if (!l.length || l.length !== r.pezzi) throw new Error('Il file non è arrivato intero: riprovi');
-    testo = l.map((x) => x.testo).join('');
-    l.forEach((x) => scrivi_([{ delete: `${BASE_}/richieste/${x.id}` }]));
+    testo = pezzi_(r);
   }
   let c; try { c = JSON.parse(testo); } catch (e) { throw new Error('Il file non è leggibile'); }
   if (!c || c.app !== 'Squilla' || !c.dati) throw new Error('Non è una copia di Squilla');
