@@ -31,7 +31,7 @@ function mondo(oraIso) {
       if (q.orderBy) l.sort((a, c) => (val(a[1].quando) < val(c[1].quando) ? -1 : 1));
       return risp(200, l.length ? l.map(([k, d]) => ({ document: { name: 'x/documents/' + k, fields: d } })) : [{ readTime: 'x' }]);
     }
-    if (u.includes('/documents/')) { const d = D[u.split('/documents/')[1]]; return d ? risp(200, { fields: d }) : risp(404, { error: { message: 'Document not found' } }); }
+    if (u.includes('/documents/')) { const d = D[u.split('/documents/')[1]]; return d ? risp(200, { fields: d }) : risp(404, { error: { message: `Document "projects/sq/databases/(default)/documents/${u.split('/documents/')[1]}" not found.` } }); }
     if (u.includes('fcm.')) { if (G.morti.includes(b.message.fid)) return risp(404, { error: { message: 'UNREGISTERED' } }); Object.values(b.message.data).forEach((v) => assert.equal(typeof v, 'string')); inviati.push([b.message.fid, b.message.data.titolo, b.message.data.corpo, b.message.data.conta]); return risp(200, {}); }
     if (u.endsWith('/labels')) return risp(200, { labels: [{ id: 'L', name: 'Squilla' }] });
     if (u.includes('/threads?')) return risp(200, { threads: G.fili.map((x) => ({ id: x.id, historyId: x.historyId })) });
@@ -90,4 +90,7 @@ test('briefing: le righe', () => {
 });
 test('lo script usa solo la sintassi accettata dall’editor di Apps Script', () => {
   assert.ok(!/\|\|=|&&=|\?\?=|\d_\d|^\s*(?:import|export)\s|\bawait\s/m.test(codice.replace(/\/\*[\s\S]*?\*\//g, '')));
+});
+test('primo avvio senza impostazioni salvate', () => {
+  const m = mondo('2026-12-23T09:00:00Z'); m.c.avvia(); assert.deepEqual(m.trigger, ['ogniMinuto']); m.passa('2026-12-23T09:01:00Z'); assert.equal(m.doc('servizio/stato').errore, '');
 });

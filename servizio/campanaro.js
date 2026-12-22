@@ -66,7 +66,7 @@ function da_(v) {
 }
 function doc_(f) { return Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [k, da_(v)])); }
 function leggiDoc_(raccolta, id) {
-  try { return doc_(chiama_(`${FS_}/${raccolta}/${encodeURIComponent(id)}`).fields); } catch (e) { if (e.stato === 404 && !/database/i.test(e.message)) return null; throw e; }
+  try { return doc_(chiama_(`${FS_}/${raccolta}/${encodeURIComponent(id)}`).fields); } catch (e) { if (e.stato === 404 && !/does not exist/i.test(e.message)) return null; throw e; }
 }
 function cerca_(raccolta, filtri, ordine, limite) {
   const f = (filtri || []).map(([c, op, v]) => ({ fieldFilter: { field: { fieldPath: c }, op, value: a_(v) } }));
