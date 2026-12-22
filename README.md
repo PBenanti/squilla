@@ -1,32 +1,59 @@
+<p align="center"><img src="icons/icona-192.png" width="96" height="96" alt="Icona di Squilla: una campana vista dal basso"></p>
+
 # Squilla
 
-Agenda, decisioni e pratiche per due persone che lavorano insieme. App web installabile su Windows, Mac, iPhone e Android, collegata a Google Workspace.
+Agenda, decisioni e pratiche per due persone che lavorano insieme: una decide, l’altra prepara. La posta resta in Gmail, l’agenda in Google Calendar, i documenti in Drive; Squilla tiene il filo fra una cosa e l’altra.
 
-Versione 0.4.1: Oggi, Briefing, Verbali, Decisioni, Pratiche, Attività, File, Posta, Manuale, Registro.
+La squilla è la campanella che chiama a raccolta.
 
-- [Prima configurazione](configurazione.html)
-- [Guida all’uso](guida.html)
+**App:** https://pbenanti.github.io/squilla/
 
-## Struttura
+[Guida all’uso](https://pbenanti.github.io/squilla/guida.html) · [Prima configurazione](https://pbenanti.github.io/squilla/configurazione.html)
 
-Nessuna compilazione: il repository si pubblica così com’è con GitHub Pages. Non contiene indirizzi, chiavi o dati: la configurazione si inserisce nell’app e resta sul dispositivo.
+App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si può provare con dati inventati, senza account. Versione 0.4.1.
+
+## Funzioni
+
+| Sezione | Che cosa fa |
+| --- | --- |
+| **Oggi** | Briefing del mattino, decisioni in sospeso, impegni, scadenze; un’attività si aggiunge scrivendola in una riga |
+| **Decisioni** | Domande con una proposta: sì, no, parliamone. Anche le mail da approvare prima dell’invio |
+| **Pratiche** | Una scheda per ogni invito, viaggio o progetto: dati, decisioni, cose da fare, file, scambi, storia |
+| **Attività** | Responsabile, scadenza, ricorrenze, risposte attese |
+| **Verbali** | Appunti di Meet e azioni proposte, riservati finché non vengono condivisi |
+| **Manuale** | Regole d’agenda, biografie, risposte modello, firma, liste tipo |
+| **Registro** | Chi ha fatto che cosa |
+
+La posta entra con un’etichetta di Gmail. Con una chiave di Claude o di Gemini, facoltativa, Squilla compila una pratica da un testo, abbozza le mail e rilegge i verbali.
+
+## Come funziona
+
+- **L’app** gira nel browser. Questo repository ne contiene il codice, pubblicato con GitHub Pages; non contiene dati, chiavi o configurazioni.
+- **I dati** stanno in Firestore, nel progetto Google Cloud di chi la usa, con una copia locale su ogni dispositivo collegato. Entrano solo due account Google, ciascuno con il proprio ruolo.
+- **Il campanaro** è uno script di Google Apps Script, nell’account di chi decide: manda gli avvisi ad app chiusa, controlla la posta, raccoglie i verbali e prepara il briefing.
+
+## Per chi legge il codice
+
+Nessuna compilazione: il repository si pubblica così com’è.
 
 | File | Contenuto |
 | --- | --- |
+| `js/app.js` | Interfaccia |
 | `js/dominio.js` | Regole di dominio, lettura della riga sola, regole di Firestore |
 | `js/archivio.js` | Archivio di prova e archivio condiviso |
-| `js/google.js` | Calendar e Drive |
+| `js/google.js` | Calendar, Drive e Gmail |
 | `js/posta.js` | Composizione delle mail e lettura delle intestazioni |
 | `js/briefing.js` | Regole del briefing del mattino |
 | `js/verbali.js` | Lettura degli appunti di Meet |
 | `js/gemini.js` | Domande a Claude o Gemini e controllo delle risposte |
-| `servizio/` | Il campanaro, per Google Apps Script |
 | `js/campanaro.js` | Prepara lo script con la configurazione |
-| `js/app.js` | Interfaccia |
-| `attrezzi/` | Generatori di icone e librerie incluse |
+| `js/esempi.js` | Dati inventati per la prova |
+| `servizio/` | Il campanaro e il suo manifest |
+| `attrezzi/` | Generatori delle icone e delle librerie incluse |
+| `test/` | Prove automatiche: `npm test` |
 
-Prove: `npm test`. Le regole di accesso sono provate nella logica; la sintassi la controlla la console Firebase alla pubblicazione.
+Le prove simulano i servizi di Google, di Anthropic e l’archivio. Delle regole di accesso verificano la logica; la sintassi la controlla la console Firebase alla pubblicazione.
 
 ## Licenza
 
-© 2026 Paolo Benanti. [PolyForm Noncommercial 1.0.0](LICENSE.md): uso commerciale vietato. Vedi [NOTICE.md](NOTICE.md).
+© 2026 Paolo Benanti. [PolyForm Noncommercial 1.0.0](LICENSE.md): uso commerciale vietato. Per la licenza: info@paolobenanti.com. Componenti di terzi in [NOTICE.md](NOTICE.md).

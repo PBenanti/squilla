@@ -404,10 +404,10 @@ function vBriefing(g) {
 function vCampanaro() {
   const s = stato(), i = trova('servizio', 'impostazioni') || {}, vivo = campanaroVivo(), cond = S.modo === 'condiviso', mio = S.ruolo === 'titolare';
   const passi = h`<ol class="passi"><li>Apra <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">un nuovo progetto Apps Script</a> con il suo account e lo chiami “Campanaro”.</li>
-    <li>Nelle impostazioni del progetto (l’ingranaggio) attivi “Mostra il file manifest appsscript.json”. In “Progetto Google Cloud” scelga “Cambia progetto” e scriva il numero <code>${config?.firebase.messagingSenderId}</code>.</li>
-    <li>Nell’editor sostituisca tutto il contenuto di <code>Codice.gs</code> (o <code>Code.gs</code>) con lo script. <button class="b" data-az="copia-campanaro">${icona('copy')}Copia lo script</button></li>
+    <li>Nelle impostazioni del progetto (l’ingranaggio) attivi “Show appsscript.json manifest file”. Più in basso, in “Google Cloud Platform (GCP) Project”, prema “Change project” e scriva il numero <code>${config?.firebase.messagingSenderId}</code>.</li>
+    <li>Nell’editor sostituisca tutto il contenuto di <code>Code.gs</code> (o <code>Codice.gs</code>) con lo script. <button class="b" data-az="copia-campanaro">${icona('copy')}Copia lo script</button></li>
     <li>Sostituisca il contenuto di <code>appsscript.json</code> con il manifest. <button class="b" data-az="copia-manifesto">${icona('copy')}Copia il manifest</button></li>
-    <li>Salvi, scelga la funzione <code>avvia</code>, prema “Esegui” e conceda i permessi.</li></ol>`;
+    <li>Salvi, scelga la funzione <code>avvia</code>, prema “Run” e conceda i permessi.</li></ol>`;
   const conGemini = h`<details><summary>Assistenza ai testi: ${s?.gemini ? motore() : 'non attiva'}</summary><p>Compila una pratica da un testo, abbozza le mail, rilegge i verbali. Serve una chiave a pagamento di Claude o di Gemini, che resta nello script e non passa da Squilla: <a href="configurazione.html#gemini" target="_blank" rel="noopener">come attivarla</a>.</p></details>`;
   return h`<section class="carta"><h2>Campanaro</h2><p>${vivo ? `Al lavoro: ultimo segnale ${momento(s.battito)}.` : s?.battito ? `Fermo: ultimo segnale ${momento(s.battito)}.` : 'Non ancora installato.'} Manda gli avvisi ad app chiusa, controlla la posta, raccoglie i verbali di Meet e prepara il briefing.</p>
     ${vivo && s.errore ? h`<p class="nota rosso">Ultimo problema: ${s.errore}</p>` : ''}
