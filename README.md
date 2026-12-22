@@ -10,7 +10,18 @@ La squilla è la campanella che chiama a raccolta.
 
 [Guida all’uso](https://pbenanti.github.io/squilla/guida.html) · [Prima configurazione](https://pbenanti.github.io/squilla/configurazione.html)
 
-App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si può provare con dati inventati, senza account. Versione 0.7.0.
+App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si può provare con dati inventati, senza account. Versione 0.8.0.
+
+![La schermata Oggi: menu, briefing, decisioni in attesa e agenda](guida/oggi.webp)
+
+Nelle immagini i dati sono inventati.
+
+## Da dove cominciare
+
+| | |
+| --- | --- |
+| **Chi decide** e amministra l’app | [Prima configurazione](https://pbenanti.github.io/squilla/configurazione.html), poi la [guida per chi decide](https://pbenanti.github.io/squilla/guida.html#titolare) |
+| **L’assistente** | [Guida per l’assistente](https://pbenanti.github.io/squilla/guida.html#assistente), dal primo giorno |
 
 ## Funzioni
 
@@ -28,6 +39,20 @@ App web installabile su Windows, Mac, iPhone, iPad e Android. Al primo avvio si 
 | **Bilancio** | Impegni accettati in un anno: per mese, per tipo, giornate occupate, giorni in viaggio |
 | **Manuale** | Regole d’agenda, biografie, risposte modello, firma, liste tipo |
 | **Registro** | Chi ha fatto che cosa |
+
+## Muoversi nell’app
+
+Il menu laterale si riduce alle sole icone, per scelta. “Cerca” trova pratiche, attività, testi e file, ed esegue comandi.
+
+| Tasti | Effetto |
+| --- | --- |
+| Ctrl K, ⌘K | Cerca |
+| Ctrl B, ⌘B | Riduce o allarga il menu |
+| N | Nuovo |
+
+![Il menu ridotto alle icone](guida/menu-ridotto.webp)
+
+## Posta e intelligenza artificiale
 
 La posta entra con un’etichetta di Gmail. Con una chiave di Claude o di Gemini, facoltativa, Squilla compila una pratica da un testo, ricava le tappe da una prenotazione, traduce le mail, abbozza le risposte e rilegge i verbali. L’assistente può inviare le mail, con allegati presi da Drive, dall’indirizzo di chi decide.
 
@@ -59,7 +84,10 @@ Nessuna compilazione: il repository si pubblica così com’è.
 | `js/versione.js`, `versione.json` | Versione in uso e versione pubblicata: vanno cambiate insieme |
 | `js/esempi.js` | Dati inventati per la prova |
 | `servizio/` | Il campanaro e il suo manifest |
-| `attrezzi/` | Generatori delle icone e delle librerie incluse |
+| `guida.html`, `guida/` | Guida per ruolo e le sue immagini |
+| `configurazione.html` | Prima installazione |
+| [`STILE.md`](STILE.md) | Regole d’interfaccia e fonti |
+| `attrezzi/` | Generatori delle icone, delle librerie incluse e delle schermate della guida |
 | `test/` | Prove automatiche: `npm test` |
 
 Le prove simulano i servizi di Google, di Anthropic e l’archivio. Delle regole di accesso verificano la logica; la sintassi la controlla la console Firebase alla pubblicazione.

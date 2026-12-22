@@ -70,10 +70,10 @@ export function esempi() {
       b1: { per: T, data: oggi, sintesi: '2 impegni, il primo alle 10:00, 3 decisioni in attesa.', righe: [
         { testo: 'Solo 20 minuti fra Consiglio e Ricevimento, in luoghi diversi.', vai: '', attenzione: true },
         { testo: 'Da decidere entro oggi: Va bene spostare il ricevimento studenti a giovedì.', vai: '#/decisioni', attenzione: true },
-        { testo: 'Domani: Seminario sui sistemi di decisione alle 15:00, Aula magna. Restano 2 cose da fare.', vai: '#/pratica/p3', attenzione: true }], ...base('servizio', 3) },
+        { testo: 'Domani: Seminario sui sistemi di decisione alle 15:00, Aula magna. Restano 2 cose da fare.', vai: '#/dossier/p3', attenzione: true }], ...base('servizio', 3) },
       b2: { per: A, data: oggi, sintesi: '2 impegni, il primo alle 10:00.', righe: [
         { testo: 'In ritardo: Sollecitare il rimborso di Lione.', vai: '#/attivita', attenzione: true },
-        { testo: 'Domani: Seminario sui sistemi di decisione alle 15:00, Aula magna. Restano 2 cose da fare.', vai: '#/pratica/p3', attenzione: true }], ...base('servizio', 3) },
+        { testo: 'Domani: Seminario sui sistemi di decisione alle 15:00, Aula magna. Restano 2 cose da fare.', vai: '#/dossier/p3', attenzione: true }], ...base('servizio', 3) },
     },
     verbali: {
       v1: { titolo: 'Riunione di redazione', data: g(-1), url: 'https://example.org/verbale', praticaId: 'p4', stato: 'nuovo', condiviso: false, testo: 'Riepilogo\n\nLa redazione conferma l’uscita del volume in primavera. L’editore chiede il capitolo entro la fine del mese e propone una presentazione a marzo.\n\nPassaggi successivi\n\n- Mandare la bozza del capitolo\n- Verificare le date di marzo con la libreria', passi: [{ testo: 'Mandare la bozza del capitolo', responsabile: T, scadenza: g(9) }, { testo: 'Verificare le date di marzo con la libreria', responsabile: A, scadenza: '' }], ...base('servizio', 20) },
