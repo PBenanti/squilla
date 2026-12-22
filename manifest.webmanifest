@@ -1,0 +1,23 @@
+{
+  "id": "./",
+  "name": "Squilla",
+  "short_name": "Squilla",
+  "description": "Agenda, decisioni e pratiche per due persone che lavorano insieme.",
+  "lang": "it",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1F3A5F",
+  "theme_color": "#1F3A5F",
+  "icons": [
+    { "src": "icons/icona-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icona-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icona-monocroma-512.png", "sizes": "512x512", "type": "image/png", "purpose": "monochrome" },
+    { "src": "icons/icona.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Decisioni", "url": "./#/decisioni" },
+    { "name": "Nuova voce", "url": "./#/nuova" }
+  ]
+}

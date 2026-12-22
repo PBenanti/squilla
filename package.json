@@ -1,0 +1,20 @@
+{
+  "name": "squilla",
+  "version": "0.1.0",
+  "description": "",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [],
+  "author": "Paolo Benanti",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "type": "module",
+  "devDependencies": {
+    "@fontsource/alegreya-sans": "^5.3.1",
+    "@fontsource/marcellus": "^5.3.1",
+    "esbuild": "^0.28.2",
+    "firebase": "^13.5.1",
+    "lucide-static": "^1.95.0"
+  },
+  "private": true
+}

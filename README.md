@@ -1,0 +1,26 @@
+# Squilla
+
+Agenda, decisioni e pratiche per due persone che lavorano insieme. App web installabile su Windows, Mac, iPhone e Android, collegata a Google Workspace.
+
+Versione 0.1.0: Oggi, Decisioni, Pratiche, Attività, File, Manuale, Registro.
+
+- [Prima configurazione](configurazione.html)
+- [Guida all’uso](guida.html)
+
+## Struttura
+
+Nessuna compilazione: il repository si pubblica così com’è con GitHub Pages. Non contiene indirizzi, chiavi o dati: la configurazione si inserisce nell’app e resta sul dispositivo.
+
+| File | Contenuto |
+| --- | --- |
+| `js/dominio.js` | Regole di dominio, lettura della riga sola, regole di Firestore |
+| `js/archivio.js` | Archivio di prova e archivio condiviso |
+| `js/google.js` | Calendar e Drive |
+| `js/app.js` | Interfaccia |
+| `attrezzi/` | Generatori di icone e librerie incluse |
+
+Prove: `npm test`. Le regole di accesso sono provate nella logica; la sintassi la controlla la console Firebase alla pubblicazione.
+
+## Licenza
+
+© 2026 Paolo Benanti. [PolyForm Noncommercial 1.0.0](LICENSE.md): uso commerciale vietato. Vedi [NOTICE.md](NOTICE.md).

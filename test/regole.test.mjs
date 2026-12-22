@@ -1,0 +1,44 @@
+// Prova la logica delle regole traducendole in JavaScript. Non sostituisce la prova nella console Firebase, che ne controlla anche la sintassi.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { regole } from '../js/dominio.js';
+const T = 'capo@example.org', A = 'staff@example.org', testo = regole(T, A);
+const js = (e) => e.replace(/(\w+(?:\(\))?(?:\.\w+)*) in (\[[^\]]*\])/g, '$2.includes($1)').replace(/ == /g, ' === ');
+const funzioni = [...testo.matchAll(/function (\w+)\((\w*)\) \{\s*return ([\s\S]*?);\s*\}/g)].map(([, n, a, c]) => `const ${n}=(${a})=>(${js(c)});`).join('\n');
+const permessi = {};
+for (const [, r, corpo] of testo.matchAll(/match \/(\w+)\/\{id\} \{([\s\S]*?)\n    \}/g)) {
+  permessi[r] = {};
+  for (const [, op, e] of corpo.matchAll(/allow ([\w, ]+): if ([\s\S]*?);/g)) op.split(/, ?/).forEach((o) => (o === 'write' ? ['create', 'update', 'delete'] : [o]).forEach((x) => { permessi[r][x] = js(e); }));
+}
+const mappa = (o) => o && Object.assign(Object.create({ get(k, d) { return k in this ? this[k] : d; }, diff(v) { const t = this; return { affectedKeys: () => ({ hasOnly: (l) => [...new Set([...Object.keys(t), ...Object.keys(v)])].filter((k) => t[k] !== v[k]).every((k) => l.includes(k)) }) }; } }), o);
+const ORA = {};
+function puo(email, op, r, vecchio, nuovo, extra = {}) {
+  const e = permessi[r]?.[op]; if (!e) return false;
+  const request = { auth: email && { token: { email, email_verified: true, firebase: { sign_in_provider: 'google.com' }, ...extra } }, time: ORA, resource: { data: mappa(nuovo) } };
+  return new Function('request', 'resource', `${funzioni}\nreturn !!(${e});`)(request, { data: mappa(vecchio) });
+}
+test('entrano solo i due account verificati', () => {
+  for (const r of Object.keys(permessi)) for (const op of ['read', 'create', 'update', 'delete']) {
+    assert.ok(!puo('altro@example.org', op, r, { stato: 'attesa' }, { stato: 'attesa' })); assert.ok(!puo(null, op, r, {}, {}));
+    assert.ok(!puo(T, op, r, {}, {}, { email_verified: false })); assert.ok(!puo(T, op, r, {}, {}, { firebase: { sign_in_provider: 'password' } }));
+  }
+  assert.equal(Object.keys(permessi).length, 8);
+});
+test('note riservate e cancellazioni', () => {
+  for (const op of ['read', 'create', 'update', 'delete']) { assert.ok(!puo(A, op, 'riservate', {}, {})); assert.ok(puo(T, op, 'riservate', {}, {})); }
+  for (const r of Object.keys(permessi)) assert.ok(!puo(A, 'delete', r, {}, null), r);
+});
+test('solo il titolare accetta e risponde', () => {
+  const p = (a, b) => puo(A, 'update', 'pratiche', { stato: a }, { stato: b });
+  assert.ok(!p('valutazione', 'accettato')); assert.ok(!p('ricevuto', 'rifiutato')); assert.ok(!p('rifiutato', 'accettato')); assert.ok(p('ricevuto', 'valutazione')); assert.ok(p('accettato', 'concluso')); assert.ok(p('rifiutato', 'rifiutato'));
+  assert.ok(!puo(A, 'create', 'pratiche', null, { stato: 'accettato' })); assert.ok(puo(A, 'create', 'pratiche', null, { stato: 'ricevuto' })); assert.ok(puo(T, 'update', 'pratiche', { stato: 'valutazione' }, { stato: 'accettato' }));
+  const d = (v, n) => puo(A, 'update', 'decisioni', v, n);
+  assert.ok(!d({ stato: 'attesa' }, { stato: 'si' })); assert.ok(!d({ stato: 'si', risposta: 'x' }, { stato: 'attesa', risposta: 'x' })); assert.ok(!d({ stato: 'attesa', risposta: '' }, { stato: 'attesa', risposta: 'finta' }));
+  assert.ok(d({ stato: 'parliamone', risposta: 'x' }, { stato: 'attesa', risposta: 'x', proposta: 'nuova' })); assert.ok(d({ stato: 'si', risposta: 'x' }, { stato: 'si', risposta: 'x', vista: true })); assert.ok(!d({ stato: 'si', domanda: 'a' }, { stato: 'si', domanda: 'b', vista: true }));
+  assert.ok(!puo(A, 'create', 'decisioni', null, { stato: 'si' }));
+});
+test('registro e messaggi non si falsificano', () => {
+  assert.ok(puo(A, 'create', 'registro', null, { chi: 'assistente', quando: ORA })); assert.ok(!puo(A, 'create', 'registro', null, { chi: 'titolare', quando: ORA })); assert.ok(!puo(T, 'create', 'registro', null, { chi: 'titolare', quando: 'ieri' }));
+  for (const op of ['update', 'delete']) assert.ok(!puo(T, op, 'registro', {}, {}));
+  assert.ok(!puo(A, 'create', 'commenti', null, { creatoDa: 'titolare' })); assert.ok(!puo(T, 'update', 'commenti', {}, {}));
+});

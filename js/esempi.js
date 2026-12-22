@@ -1,0 +1,58 @@
+/* Squilla: Copyright (c) 2026 Paolo Benanti. Licenza PolyForm Noncommercial 1.0.0. Vedi LICENSE.md. */
+/* Dati inventati per la modalità di prova. Nomi, enti e somme non corrispondono a persone o fatti reali. */
+import { iso, piuGiorni } from './dominio.js';
+
+export const LISTE = {
+  conferenza: 'Titolo e abstract\nBiografia e foto\nViaggio e alloggio\nLiberatoria e dati per il compenso\nPresentazione',
+  intervista: 'Domande in anticipo\nRilettura del testo prima della pubblicazione',
+  scritto: 'Consegna del testo\nCorrezione delle bozze\nContratto o liberatoria',
+};
+export function manualeIniziale() {
+  const m = {};
+  Object.entries(LISTE).forEach(([tipo, testo]) => { m['lista-' + tipo] = { categoria: 'liste', tipo, titolo: 'Dopo il sì: ' + tipo, testo }; });
+  return m;
+}
+
+export function esempi() {
+  const oggi = iso(new Date()), g = (n) => piuGiorni(oggi, n);
+  const ora = (ore) => new Date(Date.now() - ore * 36e5).toISOString();
+  const base = (chi, ore) => ({ creatoDa: chi, creatoIl: ora(ore), aggiornatoDa: chi, aggiornatoIl: ora(ore) });
+  const A = 'assistente', T = 'titolare';
+  const man = manualeIniziale();
+  Object.values(man).forEach((x) => Object.assign(x, base(A, 200)));
+  return {
+    pratiche: {
+      p1: { titolo: 'Festival delle Idee di Valchiara', tipo: 'conferenza', stato: 'valutazione', committente: 'Fondazione Valchiara (esempio)', contatto: 'Marta Lodi, programma@example.org', luogo: 'Valchiara, Teatro civico', inizio: g(23), ora: '18:00', oraFine: '19:30', compenso: '€ 1.200 lordi più viaggio', note: 'Chiedono una lezione aperta di quaranta minuti, poi domande dal pubblico.', ...base(A, 20) },
+      p2: { titolo: 'Intervista per “Il Quaderno”', tipo: 'intervista', stato: 'ricevuto', committente: 'Il Quaderno, mensile (esempio)', contatto: 'redazione@example.org', luogo: 'Videochiamata', inizio: g(5), ora: '11:00', compenso: '', note: '', ...base(A, 3) },
+      p3: { titolo: 'Seminario sui sistemi di decisione', tipo: 'lezione', stato: 'accettato', committente: 'Collegio San Severo (esempio)', contatto: 'Segreteria, 06 0000 000', luogo: 'Aula magna', inizio: g(1), ora: '15:00', oraFine: '17:00', compenso: 'A titolo gratuito', note: 'Trenta dottorandi. Hanno letto il materiale inviato la settimana scorsa.', ...base(A, 160) },
+      p4: { titolo: 'Capitolo per il volume collettivo', tipo: 'scritto', stato: 'confermato', committente: 'Edizioni Ponte (esempio)', contatto: 'bozze@example.org', luogo: '', inizio: g(34), compenso: '', note: 'Dodici cartelle, note a piè di pagina.', ...base(T, 300) },
+      p5: { titolo: 'Tavola rotonda a Lione', tipo: 'viaggio', stato: 'concluso', committente: 'Cercle des Alpes (esempio)', contatto: '', luogo: 'Lione', inizio: g(-9), fine: g(-8), compenso: 'Rimborso spese', note: '', ...base(A, 500) },
+    },
+    decisioni: {
+      d1: { domanda: 'Accettiamo il Festival di Valchiara?', proposta: 'Direi di sì: la sera prima è libera, il treno delle 14:05 arriva in tempo e il giorno dopo non ci sono lezioni.', praticaId: 'p1', entro: g(2), stato: 'attesa', accetta: true, risposta: '', ...base(A, 5) },
+      d2: { domanda: 'Va bene spostare il ricevimento studenti a giovedì?', proposta: 'Martedì si sovrappone al consiglio di dipartimento. Giovedì alle 10 l’aula è disponibile.', entro: g(0), stato: 'attesa', risposta: '', ...base(A, 2) },
+      d3: { domanda: 'Quale foto mandiamo per la locandina del seminario?', proposta: 'Quella in bianco e nero, già usata l’anno scorso.', praticaId: 'p3', stato: 'si', risposta: 'Sì, ma nella versione senza ritaglio.', decisaIl: ora(26), ...base(T, 26) },
+    },
+    attivita: {
+      a1: { titolo: 'Stampare i materiali per il seminario', responsabile: A, scadenza: g(0), ora: '17:00', stato: 'aperta', praticaId: 'p3', ...base(T, 30) },
+      a2: { titolo: 'Rileggere le slide del seminario', responsabile: T, scadenza: g(0), stato: 'aperta', praticaId: 'p3', ...base(A, 28) },
+      a3: { titolo: 'Sollecitare il rimborso di Lione', responsabile: A, scadenza: g(-2), stato: 'aperta', praticaId: 'p5', ...base(A, 100) },
+      a4: { titolo: 'Risposta della redazione sulle domande', responsabile: A, stato: 'attesa', attesaDi: 'Il Quaderno', praticaId: 'p2', ...base(A, 2) },
+      a5: { titolo: 'Consegnare il capitolo', responsabile: T, scadenza: g(20), stato: 'aperta', praticaId: 'p4', ...base(T, 290) },
+      a6: { titolo: 'Punto della settimana', responsabile: T, scadenza: g(4), ora: '09:30', stato: 'aperta', ricorrenza: 'settimana', ...base(T, 180) },
+    },
+    file: { f1: { praticaId: 'p3', nome: 'Programma del seminario.pdf', url: 'https://example.org/programma', ...base(A, 90) } },
+    manuale: {
+      ...man,
+      m1: { categoria: 'regole', titolo: 'Quando non fissare impegni', testo: 'Mai prima delle 9. La domenica resta libera. Dopo un viaggio lungo, mezza giornata senza appuntamenti.', ...base(T, 400) },
+      m2: { categoria: 'viaggi', titolo: 'Treni', testo: 'Posto corridoio, carrozza silenziosa. Arrivo almeno un’ora prima dell’inizio.', ...base(T, 400) },
+      m3: { categoria: 'risposte', titolo: 'Invito declinato', testo: 'Gentile …,\nla ringrazio per l’invito. In quel periodo gli impegni già presi non permettono di accettare. Spero ci sia un’altra occasione.\n\nUn cordiale saluto', ...base(A, 380) },
+    },
+    commenti: { c1: { praticaId: 'p1', testo: 'Ho sentito Marta Lodi: possono registrare, ma chiedono la liberatoria in anticipo.', ...base(A, 4) } },
+    riservate: {},
+    registro: {
+      r1: { chi: A, quando: ora(5), azione: 'ha chiesto una decisione', oggetto: 'Accettiamo il Festival di Valchiara?', rif: 'p1' },
+      r2: { chi: T, quando: ora(26), azione: 'ha risposto sì', oggetto: 'Quale foto mandiamo per la locandina del seminario?', rif: 'p3' },
+    },
+  };
+}
