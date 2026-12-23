@@ -503,8 +503,8 @@ function giornata(g) {
   return [...ev, ...pr, ...tp].sort((a, b) => (a.ora || '').localeCompare(b.ora || ''));
 }
 const rigaGiornata = (e) => h`<li class="impegno ${e.opzione ? 'opzione' : ''}"><time>${e.ora || 'tutto il giorno'}${e.oraFine ? h`<small>${e.oraFine}</small>` : ''}</time><div>
-  ${e.pratica ? h`<a href="#/pratica/${e.pratica}">${e.titolo}</a>` : e.url && url(e.url) ? h`<a href="${url(e.url)}" target="_blank" rel="noopener">${e.titolo}</a>` : h`<span>${e.titolo}</span>`}
-  ${e.opzione ? h`<em>da confermare</em>` : ''}${e.luogo ? h`<small>${icona(e.biglietto ? 'receipt-text' : 'map-pin')}${e.luogo}</small>` : ''}${e.meet ? h`<small><a href="${url(e.meet)}" target="_blank" rel="noopener">Entra in Meet</a></small>` : ''}</div></li>`;
+  ${e.pratica ? h`<a href="#/pratica/${e.pratica}">${e.titolo}</a>` : e.url && url(e.url) ? h`<a href="${conMe(e.url)}" target="_blank" rel="noopener" data-finestra="squilla-calendario">${e.titolo}</a>` : h`<span>${e.titolo}</span>`}
+  ${e.opzione ? h`<em>da confermare</em>` : ''}${e.luogo ? h`<small>${icona(e.biglietto ? 'receipt-text' : 'map-pin')}${e.luogo}</small>` : ''}${e.meet ? h`<small><a href="${conMe(e.meet)}" target="_blank" rel="noopener" data-finestra="squilla-meet">Entra in Meet</a></small>` : ''}</div></li>`;
 
 const linkRegole = () => `https://console.firebase.google.com/project/${encodeURIComponent(config.firebase.projectId)}/firestore/rules`;
 const strisciaRegole = () => ((S.regoleVecchie || S.filoChiuso) && S.ruolo === 'titolare' ? h`<div class="striscia"><span>Questa versione ha bisogno delle nuove regole dell’archivio: le copi, le pubblichi al posto delle precedenti e ricarichi.</span><span class="riga"><button class="b" data-az="copia-regole">Copia le regole</button><a class="b" href="${linkRegole()}" target="_blank" rel="noopener">Apri Firestore</a><button class="b" data-az="ricarica">Ricarica</button></span></div>` : '');
@@ -685,7 +685,7 @@ function vPratica() {
   return h`<p class="ritorno"><a href="#/pratiche">${icona('arrow-left')}Pratiche</a></p>
   ${testa(p.titolo, [D.TIPI[p.tipo], p.committente].filter(Boolean).join(', '), h`<label class="muto" for="stato">Stato</label><select id="stato" data-cambia="stato" data-id="${p.id}">${D.statiPossibili(S.ruolo, p.stato).map((s) => h`<option value="${s}" ${new Html(s === p.stato ? 'selected' : '')}>${D.STATI[s]}</option>`)}</select><a class="b" href="#/dossier/${p.id}">${icona('file-text')}Dossier</a>${tendina('Altro', [
     h`<button data-az="modifica-pratica" data-id="${p.id}">${icona('pencil')}Modifica i dati</button>`,
-    url(p.eventoUrl) ? h`<a href="${url(p.eventoUrl)}" target="_blank" rel="noopener">${icona('external-link')}Apri l’evento</a>` : '',
+    url(p.eventoUrl) ? h`<a href="${conMe(p.eventoUrl)}" target="_blank" rel="noopener" data-finestra="squilla-calendario">${icona('external-link')}Apri l’evento</a>` : '',
     p.inizio && p.eventoId ? h`<button data-az="aggiorna-evento" data-id="${p.id}">${icona('calendar-days')}Aggiorna in agenda</button>` : '',
     p.archiviata ? '' : h`<button data-az="archivia" data-r="pratiche" data-id="${p.id}">${icona('archive')}Archivia</button>`,
     S.ruolo === 'titolare' ? h`<button class="rosso" data-az="cancella-pratica" data-id="${p.id}">${icona('trash-2')}Cancella per sempre</button>` : ''])}`)}
@@ -1047,6 +1047,8 @@ const schede = (l, qui, base) => h`<nav class="schede" aria-label="Sezioni della
 
 /* ---------- Calendario e Gmail in una finestra a parte ---------- */
 const contoGoogle = (base, dopo = '') => `${base}${S.modo === 'condiviso' ? `?authuser=${encodeURIComponent(config[S.ruolo].email)}` : ''}${dopo}`;
+/* Lo stesso per un indirizzo già completo: si apre con l'account di chi usa Squilla. */
+const conMe = (u) => { const x = url(u); if (!x || S.modo !== 'condiviso' || !/^https:\/\/(www|calendar|meet)\.google\.com\//.test(x)) return x; const y = new URL(x); y.searchParams.set('authuser', config[S.ruolo].email); return y.href; };
 const voceCalendario = (scelta) => h`<a href="${contoGoogle('https://calendar.google.com/calendar/r')}" target="_blank" rel="noopener" data-finestra="squilla-calendario" data-nome="Calendario, in un’altra finestra">${icona('calendar-days')}<span>${scelta ? h`<strong>Calendario</strong>` : 'Calendario'}</span>${icona('external-link', 'fuori')}</a>`;
 /* Sul computer una finestra affiancata, sempre la stessa; su telefono e tablet una scheda. */
 function finestraFuori(a, e) {
