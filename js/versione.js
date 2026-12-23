@@ -1,6 +1,6 @@
 /* Squilla: Copyright (c) 2026 Paolo Benanti. Licenza PolyForm Noncommercial 1.0.0. Vedi LICENSE.md. */
 /* La versione in uso, da confrontare con quella pubblicata in versione.json. I due numeri devono coincidere a ogni rilascio. */
-export const VERSIONE = '0.9.0';
+export const VERSIONE = '0.9.1';
 export function piuNuova(a, b) {
   const n = (v) => (/^\d+\.\d+\.\d+$/.test(v) ? v.split('.').map(Number) : null), x = n(a), y = n(b);
   if (!x || !y) return false;
