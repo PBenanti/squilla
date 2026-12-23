@@ -199,3 +199,6 @@ blockquote{margin:0;padding:.6rem .9rem;border-radius:10px;background:var(--rili
 @media(max-width:760px){.su-filo .nuova{display:none}.su-filo main{padding-bottom:0}.su-filo .filo{height:calc(100dvh - 6.6rem - env(safe-area-inset-bottom))}.su-filo .prova~main .filo{height:calc(100dvh - 10.5rem - env(safe-area-inset-bottom))}.filo .testa p{display:none}.filo .testa{flex-wrap:nowrap;align-items:center}.filo h1{font-size:1.4rem;white-space:nowrap}}
 .filo .testa>.riga{margin-left:auto;flex-wrap:nowrap}
 .guida .mezza{max-width:30rem}
+
+/* impegni di oggi già finiti: più chiari, ma sempre leggibili */
+.concluso,.concluso time,.concluso a,.concluso span,.concluso em{color:var(--quieto);font-weight:400}.concluso a{text-decoration-color:var(--linea)}

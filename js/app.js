@@ -492,17 +492,26 @@ function giornata(g) {
   const ev = eventiDel(g).map((e) => ({ ...e, pratica: e.pratica && trova('pratiche', e.pratica) ? e.pratica : '' }));
   const gia = new Set(ev.map((e) => e.pratica).filter(Boolean));
   const pr = vivi('pratiche').filter((p) => p.inizio && p.stato !== 'rifiutato' && p.inizio <= g && (p.fine || p.inizio) >= g && !gia.has(p.id))
-    .map((p) => ({ titolo: p.titolo, luogo: p.luogo, ora: p.inizio === g ? p.ora || '' : '', oraFine: p.oraFine || '', pratica: p.id, opzione: ['ricevuto', 'valutazione'].includes(p.stato) }));
+    .map((p) => ({ titolo: p.titolo, luogo: p.luogo, ora: p.inizio === g ? p.ora || '' : '', oraFine: p.oraFine || '', fine: p.fine || p.inizio, pratica: p.id, opzione: ['ricevuto', 'valutazione'].includes(p.stato) }));
   const inAgenda = new Map(ev.map((e) => [e.id, e])), tp = [];
   if (!S.regoleVecchie) for (const t of vivi('tappe')) {
     const p = trova('pratiche', t.praticaId); if (!p || p.stato === 'rifiutato') continue;
     const e = t.eventoId && inAgenda.get(t.eventoId);
     if (e) e.pratica = p.id;
-    else if (t.data === g) tp.push({ titolo: V.titoloTappa(t), luogo: [t.codice && `codice ${t.codice}`, t.nota].filter(Boolean).join(', '), biglietto: true, ora: t.ora || '', oraFine: t.dataFine && t.dataFine > t.data ? '' : t.oraFine || '', pratica: p.id });
+    else if (t.data === g) tp.push({ titolo: V.titoloTappa(t), luogo: [t.codice && `codice ${t.codice}`, t.nota].filter(Boolean).join(', '), biglietto: true, ora: t.ora || '', oraFine: t.dataFine && t.dataFine > t.data ? '' : t.oraFine || '', fine: t.dataFine || t.data, pratica: p.id });
   }
   return [...ev, ...pr, ...tp].sort((a, b) => (a.ora || '').localeCompare(b.ora || ''));
 }
-const rigaGiornata = (e) => h`<li class="impegno ${e.opzione ? 'opzione' : ''}"><time>${e.ora || 'tutto il giorno'}${e.oraFine ? h`<small>${e.oraFine}</small>` : ''}</time><div>
+/* Concluso: finito oggi. Senza un'ora di fine vale un'ora dopo l'inizio; ciò che dura tutto il giorno o prosegue domani non lo è mai. */
+function concluso(e, g = oggi(), ora = new Date()) {
+  if (g !== oggi() || !e.ora || (e.fine && e.fine > g)) return false;
+  const min = (t) => { const [o, m] = t.split(':').map(Number); return o * 60 + m; };
+  return (e.oraFine ? min(e.oraFine) : min(e.ora) + 60) <= ora.getHours() * 60 + ora.getMinutes();
+}
+let conclusi = '';
+const segnoConclusi = () => giornata(oggi()).map((e) => +concluso(e)).join('');
+setInterval(() => { if (S.ruolo && S.pagina === 'oggi' && !document.hidden) { const s = segnoConclusi(); if (s !== conclusi) { conclusi = s; disegna(); } } }, 30e3);
+const rigaGiornata = (e, passato) => h`<li class="impegno ${e.opzione ? 'opzione' : ''} ${passato === true ? 'concluso' : ''}">${passato === true ? h`<span class="muto">Concluso:</span>` : ''}<time>${e.ora || 'tutto il giorno'}${e.oraFine ? h`<small>${e.oraFine}</small>` : ''}</time><div>
   ${e.pratica ? h`<a href="#/pratica/${e.pratica}">${e.titolo}</a>` : e.url && url(e.url) ? h`<a href="${conMe(e.url)}" target="_blank" rel="noopener" data-finestra="squilla-calendario">${e.titolo}</a>` : h`<span>${e.titolo}</span>`}
   ${e.opzione ? h`<em>da confermare</em>` : ''}${e.luogo ? h`<small>${icona(e.biglietto ? 'receipt-text' : 'map-pin')}${e.luogo}</small>` : ''}${e.meet ? h`<small><a href="${conMe(e.meet)}" target="_blank" rel="noopener" data-finestra="squilla-meet">Entra in Meet</a></small>` : ''}</div></li>`;
 
@@ -578,7 +587,7 @@ function vOggi() {
       <section><h2>Da fare entro oggi</h2>${att.length ? h`<ul class="attivita">${att.map(rigaAttivita)}</ul>` : h`<p class="quieto">Niente in scadenza.</p>`}</section>
     </div>
     <div class="agenda">
-      <section><h2>In agenda</h2>${impegni.length ? h`<ol class="giorno">${impegni.map(rigaGiornata)}</ol>` : h`<p class="quieto">Giornata libera.</p>`}</section>
+      <section><h2>In agenda</h2>${impegni.length ? h`<ol class="giorno">${impegni.map((e) => rigaGiornata(e, concluso(e, g)))}</ol>` : h`<p class="quieto">Giornata libera.</p>`}</section>
       ${poi.length ? h`<section><h2>Prossimi giorni</h2>${poi.map(([d, l]) => h`<h3>${D.dataBreve(d, g)}</h3><ol class="giorno">${l.map(rigaGiornata)}</ol>`)}</section>` : ''}
     </div>
   </div>`;
