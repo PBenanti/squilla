@@ -12,10 +12,13 @@ import { manualeIniziale, geminiFinto } from './esempi.js';
 import { MODELLI } from './modelli.js';
 import { LINGUE } from './gemini.js';
 import { Casella, CasellaProva, VISTE, AMBITI_CASELLA, preparaRisposta } from './gmail.js';
+import { stanzaMeet, statoChiamata, daLeggere, inArrivo, perGiorno, inOrdine, titoloDa, LUNGO } from './filo.js';
 import { SIMBOLI } from './simboli.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const RADICE = $('#app'), FIN = $('#finestra');
+/* La finestrella del filo diretto è la stessa app, aperta con “?filo”: mostra solo la conversazione. */
+const SOLO = new URLSearchParams(location.search).has('filo');
 
 /* ---------- piccoli strumenti ---------- */
 class Html { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -34,7 +37,7 @@ const plurale = (n, uno, molti) => `${n} ${n === 1 ? uno : molti}`;
 
 const S = { scheda: '', rubrica: new Set(), firmaMail: '', posta: null,
   modo: null, ruolo: null, dati: {}, pronte: new Set(), pagina: 'oggi', id: '',
-  filtroPratiche: 'aperte', cerca: '', filtroAttivita: 'tutte', agenda: mem.leggi('agenda') || null, fermi: [], scartate: new Set(), inPartenza: new Map(), erroreAgenda: '', errorePosta: '', regoleVecchie: false,
+  filtroPratiche: 'aperte', cerca: '', filtroAttivita: 'tutte', agenda: mem.leggi('agenda') || null, fermi: [], scartate: new Set(), inPartenza: new Map(), erroreAgenda: '', errorePosta: '', regoleVecchie: false, filoChiuso: false, zitta: '',
 };
 let config = null, archivio = null, google = new Google(), ultimoGiorno = oggi();
 
@@ -84,6 +87,7 @@ function suona() {
 addEventListener('pointerdown', () => { try { audio ||= new AudioContext(); audio.resume(); } catch { /* idem */ } }, { once: true });
 
 async function squillo(testo, vai) {
+  if (SOLO) return;
   avviso(testo, { vai }); suona();
   if (document.hidden && !mem.leggi('push') && 'Notification' in self && Notification.permission === 'granted') {
     const r = await navigator.serviceWorker?.getRegistration();
@@ -91,6 +95,7 @@ async function squillo(testo, vai) {
   }
 }
 function novita(raccolta, prima, dopo) {
+  if (raccolta === 'messaggi') return novitaFilo(prima, dopo);
   const p = new Map(prima.map((x) => [x.id, x])), io = S.ruolo, chi = nome(altro()), n = [];
   for (const x of dopo) {
     const v = p.get(x.id);
@@ -117,6 +122,7 @@ const ESITI = { attesa: 'In attesa', si: 'Sì', no: 'No', parliamone: 'Parliamon
 const daVedere = () => (S.ruolo === 'titolare' ? vivi('decisioni').filter((d) => d.stato === 'attesa' && !d.autonoma) : vivi('decisioni').filter((d) => d.stato !== 'attesa' && !d.vista && d.creatoDa !== undefined));
 const mieUrgenti = () => vivi('attivita').filter((a) => a.responsabile === S.ruolo && a.stato === 'aperta' && a.scadenza && a.scadenza <= oggi());
 function segnaContatore() {
+  if (SOLO) { const m = nonLetti(); document.title = m ? `(${m}) Filo diretto` : 'Filo diretto'; return; }
   const n = S.ruolo ? daVedere().length : 0;
   document.title = n ? `(${n}) Squilla` : 'Squilla';
   const f = $('#favicon'); if (f && !f.dataset.fisso) f.href = n ? 'icons/favicon-notifica-32.png' : 'icons/favicon-32.png';
@@ -191,15 +197,16 @@ function sipario() {
 function segui() {
   S.fermi.forEach((f) => f()); S.fermi = []; S.dati = {}; S.pronte.clear();
   const tutte = S.ruolo === 'titolare' ? [...RACCOLTE, 'riservate'] : RACCOLTE;
-  for (const r of [...tutte, ...SERVIZIO]) {
+  for (const r of SOLO ? ['messaggi', 'pratiche', 'servizio'] : [...tutte, ...SERVIZIO]) {
     S.fermi.push(archivio.ascolta(r, (v) => {
       const prima = S.dati[r];
       if (r === 'pratiche') { v.filter((x) => x.cancellata).forEach((x) => S.scartate.add(x.postaThread)); v = v.filter((x) => !x.cancellata); }
       S.dati[r] = v;
       if (S.pronte.has(r) && prima) novita(r, prima, v);
-      S.pronte.add(r); disegna();
+      S.pronte.add(r); if (r === 'messaggi') { segnaLetti(); guardaChiamata(); } disegna();
     }, (e) => {
       console.error(r, e);
+      if (e.code === 'permission-denied' && r === 'messaggi') { S.filoChiuso = true; return disegna(); }
       if (e.code === 'permission-denied' && [...SERVIZIO, ...NUOVE].includes(r)) { S.regoleVecchie = true; return disegna(); }
       if (e.code === 'permission-denied') avviso(`Le regole dell’archivio non permettono di leggere “${r}”. Vanno pubblicate dalla console Firebase.`, { errore: true });
     }));
@@ -222,7 +229,7 @@ async function entraCondiviso() {
     if (!r) return schermo(problema(`L’account ${u.email} non fa parte di questo spazio di lavoro.`, true));
     if (S.ruolo === r) return;
     S.ruolo = archivio.ruolo = r; segui(); naviga(); caricaAgenda();
-    if (mem.leggi('push')) registraPush().catch((e) => console.warn(e));
+    if (mem.leggi('push') && !SOLO) registraPush().catch((e) => console.warn(e));
   });
 }
 const postaAttiva = () => S.ruolo === 'titolare' && mem.leggi('posta') === true;
@@ -241,6 +248,7 @@ async function collegaGoogle() {
   }
 }
 async function caricaAgenda() {
+  if (SOLO) return;
   if (S.modo !== 'condiviso' || !google.pronto) return disegna();
   try {
     const mia = await google.agenda(config[S.ruolo].email, oggi(), 60), sua = await google.agenda(config[altro()].email, oggi(), 60).catch((e) => { if ([403, 404].includes(e.stato)) return []; throw e; }), uid = new Set(mia.map((e) => e.uid && `${e.uid} ${e.data} ${e.ora}`));
@@ -401,22 +409,26 @@ const mostraRegole = () => h`<h1>Regole dell’archivio</h1>
   <div class="riga"><button class="b primo" data-az="copia-regole">Copia le regole</button><button class="b" data-az="prosegui">Fatto, vado all’accesso</button></div>`;
 
 /* ---------- navigazione ---------- */
-/* Sei voci per il lavoro di ogni giorno, le altre raccolte sotto “Strumenti”: a menu ridotto restano solo le prime. */
-const LAVORO = [['oggi', 'Oggi', 'sun'], ['decisioni', 'Decisioni', 'bell'], ['pratiche', 'Pratiche', 'folder-open'], ['attivita', 'Attività', 'list-checks'], ['posta', 'Posta', 'mail'], ['calendario', 'Calendario', 'calendar-days']];
-const STRUMENTI = [['viaggi', 'Viaggi', 'plane'], ['verbali', 'Verbali', 'message-circle'], ['bilancio', 'Bilancio', 'chart-column'], ['manuale', 'Manuale', 'book-open'], ['registro', 'Registro', 'history']];
+/* Sette voci per il lavoro di ogni giorno, le altre raccolte sotto “Strumenti”: a menu ridotto restano solo le prime. */
+const LAVORO = [['oggi', 'Oggi', 'sun'], ['decisioni', 'Decisioni', 'bell'], ['filo', 'Filo diretto', 'messages-square'], ['pratiche', 'Pratiche', 'folder-open'], ['attivita', 'Attività', 'list-checks'], ['posta', 'Posta', 'mail'], ['calendario', 'Calendario', 'calendar-days']];
+const STRUMENTI = [['viaggi', 'Viaggi', 'plane'], ['verbali', 'Verbali', 'notebook-pen'], ['bilancio', 'Bilancio', 'chart-column'], ['manuale', 'Manuale', 'book-open'], ['registro', 'Registro', 'history']];
 const PAGINE = [...LAVORO, ...STRUMENTI, ['impostazioni', 'Impostazioni', 'settings']];
+/* Sul telefono, in basso: ciò che serve più in fretta. Il resto sta in “Altro”. */
+const FONDO = ['oggi', 'decisioni', 'filo', 'pratiche'].map((k) => LAVORO.find((x) => x[0] === k));
 const MADRE = { pratica: 'pratiche', dossier: 'pratiche', verbale: 'verbali' };
 const MELA = /Mac|iPad|iPhone/.test(navigator.platform || navigator.userAgent), tasto = (k) => (MELA ? `⌘${k}` : `Ctrl ${k}`);
 const menuRidotto = () => mem.leggi('menu') === 'ridotto' || (!mem.leggi('menu') && matchMedia('(max-width: 1100px)').matches);
 const guidaUrl = () => `${self.SQUILLA_PROVA ? 'https://pbenanti.github.io/squilla/' : ''}guida.html#${S.ruolo}`;
 function naviga() {
   if (!S.ruolo) return;
+  if (SOLO) { S.pagina = 'filo'; return disegna(); }
   const [p, id, scheda] = location.hash.replace(/^#\//, '').split('/');
   if (p === 'nuova') { history.replaceState(null, '', '#/oggi'); S.pagina = 'oggi'; disegna(); return finestraNuova(); }
   const nuova = ['pratica', 'verbale', 'dossier'].includes(p) || (p !== 'calendario' && PAGINE.some((x) => x[0] === p)) ? p : 'oggi';
   const cambia = nuova !== S.pagina || (id || '') !== S.id || (scheda || '') !== S.scheda;
   S.pagina = nuova; S.id = id || ''; S.scheda = scheda || '';
   if (nuova === 'posta') caricaPosta();
+  if (nuova === 'filo') { S.inFondo = true; segnaLetti(); }
   disegna(); if (cambia) scrollTo(0, 0);
 }
 addEventListener('hashchange', () => { if (/^#collega=/.test(location.hash)) return location.reload(); naviga(); });
@@ -424,17 +436,19 @@ addEventListener('hashchange', () => { if (/^#collega=/.test(location.hash)) ret
 let inCoda = false;
 function disegna() { if (!inCoda) { inCoda = true; queueMicrotask(() => { inCoda = false; if (S.ruolo) quadro(); }); } }
 function quadro() {
+  if (aggiornaFilo()) return;
   const campi = new Map(), attivo = document.activeElement?.id;
   let sel = null;
   RADICE.querySelectorAll('main [id]').forEach((c) => { if (c.dataset.tieni === undefined) return; if (c.type === 'checkbox') { if (c.checked !== c.defaultChecked) campi.set(c.id, c.checked); } else if (c.tagName === 'SELECT' ? ![...c.options].find((o) => o.defaultSelected)?.selected : c.value !== c.defaultValue) campi.set(c.id, c.value); });
   if (attivo && RADICE.contains(document.activeElement)) { try { sel = [document.activeElement.selectionStart, document.activeElement.selectionEnd]; } catch { /* campo senza selezione */ } }
-  const n = daVedere().length, u = mieUrgenti().length;
+  const n = daVedere().length, u = mieUrgenti().length, m = nonLetti(), filo0 = posizioneFilo();
   const qui = MADRE[S.pagina] || S.pagina, ridotto = menuRidotto();
-  const voci = (l) => l.map(([k, t, i]) => k === 'calendario' ? voceCalendario() : h`<a href="#/${k}" data-nome="${t}" ${new Html(qui === k ? 'aria-current="page"' : '')}>${icona(i)}<span>${t}</span>${k === 'decisioni' && n ? h`<b class="conta">${n}<span class="muto"> in attesa</span></b>` : k === 'attivita' && u ? h`<b class="conta quieta">${u}<span class="muto"> in scadenza</span></b>` : ''}</a>`);
+  const voci = (l) => l.map(([k, t, i]) => k === 'calendario' ? voceCalendario() : h`<a href="#/${k}" ${new Html(k === 'filo' && filoFuori() ? 'data-filo' : '')} data-nome="${t}" ${new Html(qui === k ? 'aria-current="page"' : '')}>${icona(i)}<span>${t}</span>${k === 'decisioni' && n ? h`<b class="conta">${n}<span class="muto"> in attesa</span></b>` : k === 'attivita' && u ? h`<b class="conta quieta">${u}<span class="muto"> in scadenza</span></b>` : k === 'filo' && m ? h`<b class="conta">${m}<span class="muto"> da leggere</span></b>` : ''}</a>`);
   const aperti = new Set([...RADICE.querySelectorAll('main details[id][open]')].map((d) => d.id)), chiusi = new Set([...RADICE.querySelectorAll('main details[id]:not([open])')].map((d) => d.id)), scorre = RADICE.querySelector('.lato')?.scrollTop;
-  const corpo = { oggi: vOggi, decisioni: vDecisioni, pratiche: vPratiche, pratica: vPratica, attivita: vAttivita, viaggi: vViaggi, posta: vPosta, bilancio: vBilancio, verbali: vVerbali, verbale: vVerbale, dossier: vDossier, manuale: vManuale, registro: vRegistro, impostazioni: vImpostazioni }[S.pagina]();
+  const corpo = { oggi: vOggi, decisioni: vDecisioni, filo: vFilo, pratiche: vPratiche, pratica: vPratica, attivita: vAttivita, viaggi: vViaggi, posta: vPosta, bilancio: vBilancio, verbali: vVerbali, verbale: vVerbale, dossier: vDossier, manuale: vManuale, registro: vRegistro, impostazioni: vImpostazioni }[S.pagina]();
+  if (SOLO) { RADICE.innerHTML = h`<main id="corpo" class="solo" tabindex="-1">${corpo}</main>`; dopoFilo(filo0); rimetti(campi, attivo, sel); return segnaContatore(); }
   const strumentiAperti = mem.leggi('strumenti') !== false || STRUMENTI.some(([k]) => k === qui);
-  RADICE.innerHTML = h`<div class="telaio ${ridotto ? 'ridotto' : ''}"><a class="salta" href="#corpo" data-salta>Vai al contenuto</a>
+  RADICE.innerHTML = h`<div class="telaio ${ridotto ? 'ridotto' : ''} ${S.pagina === 'filo' ? 'su-filo' : ''}"><a class="salta" href="#corpo" data-salta>Vai al contenuto</a>
     <nav class="lato" aria-label="Menu"><div class="capo"><a class="marchio" href="#/oggi" data-nome="Squilla, Oggi"><img src="${self.SQUILLA_ICONE?.[n ? 'accesa' : 'spenta'] || (n ? 'icons/icona-notifica.svg' : 'icons/icona.svg')}" alt=""><span>Squilla</span></a>
       <button class="nudo" data-az="menu" aria-expanded="${String(!ridotto)}" data-nome="${ridotto ? 'Allarga il menu' : 'Riduci il menu'} (${tasto('B')})" aria-label="${ridotto ? 'Allarga il menu' : 'Riduci il menu alle sole icone'}">${icona(ridotto ? 'panel-left-open' : 'panel-left-close')}</button></div>
       <button class="crea" data-az="nuova" data-nome="Nuovo (N)">${icona('plus')}<span>Nuovo</span></button>
@@ -448,14 +462,17 @@ function quadro() {
       <main id="corpo" tabindex="-1">${corpo}</main>
     </div>
     <button class="nuova" data-az="nuova" aria-label="Nuova voce">${icona('plus')}</button>
-    <nav class="fondo" aria-label="Menu">${voci(LAVORO.slice(0, 4))}<button data-az="altro" ${new Html(LAVORO.slice(0, 4).some(([k]) => k === qui) ? '' : 'aria-current="page"')}>${icona('menu')}<span>Altro</span></button></nav>
+    <nav class="fondo" aria-label="Menu">${voci(FONDO)}<button data-az="altro" ${new Html(FONDO.some(([k]) => k === qui) ? '' : 'aria-current="page"')}>${icona('menu')}<span>Altro</span></button></nav>
   </div>`;
   aperti.forEach((id) => { const d = document.getElementById(id); if (d) d.open = true; }); chiusi.forEach((id) => { const d = document.getElementById(id); if (d) d.open = false; });
   if (scorre) RADICE.querySelector('.lato').scrollTop = scorre;
+  dopoFilo(filo0); rimetti(campi, attivo, sel);
+  segnaContatore();
+}
+function rimetti(campi, attivo, sel) {
   campi.forEach((v, id) => { const c = document.getElementById(id); if (c) typeof v === 'boolean' ? (c.checked = v) : (c.value = v); });
   const f = attivo && document.getElementById(attivo);
   if (f && f !== document.activeElement && !FIN.open) { f.focus({ preventScroll: true }); if (sel?.[0] != null) try { f.setSelectionRange(...sel); } catch { /* idem */ } }
-  segnaContatore();
 }
 const testa = (titolo, sotto, azioni) => h`<header class="testa"><div><h1>${titolo}</h1>${sotto ? h`<p>${sotto}</p>` : ''}</div>${azioni ? h`<div class="riga">${azioni}</div>` : ''}</header>`;
 const vuoto = (t, b) => h`<div class="vuoto"><p>${t}</p>${b || ''}</div>`;
@@ -490,7 +507,7 @@ const rigaGiornata = (e) => h`<li class="impegno ${e.opzione ? 'opzione' : ''}">
   ${e.opzione ? h`<em>da confermare</em>` : ''}${e.luogo ? h`<small>${icona(e.biglietto ? 'receipt-text' : 'map-pin')}${e.luogo}</small>` : ''}${e.meet ? h`<small><a href="${url(e.meet)}" target="_blank" rel="noopener">Entra in Meet</a></small>` : ''}</div></li>`;
 
 const linkRegole = () => `https://console.firebase.google.com/project/${encodeURIComponent(config.firebase.projectId)}/firestore/rules`;
-const strisciaRegole = () => (S.regoleVecchie && S.ruolo === 'titolare' ? h`<div class="striscia"><span>Questa versione ha bisogno delle nuove regole dell’archivio: le copi, le pubblichi al posto delle precedenti e ricarichi.</span><span class="riga"><button class="b" data-az="copia-regole">Copia le regole</button><a class="b" href="${linkRegole()}" target="_blank" rel="noopener">Apri Firestore</a><button class="b" data-az="ricarica">Ricarica</button></span></div>` : '');
+const strisciaRegole = () => ((S.regoleVecchie || S.filoChiuso) && S.ruolo === 'titolare' ? h`<div class="striscia"><span>Questa versione ha bisogno delle nuove regole dell’archivio: le copi, le pubblichi al posto delle precedenti e ricarichi.</span><span class="riga"><button class="b" data-az="copia-regole">Copia le regole</button><a class="b" href="${linkRegole()}" target="_blank" rel="noopener">Apri Firestore</a><button class="b" data-az="ricarica">Ricarica</button></span></div>` : '');
 function vBriefing(g) {
   const b = (S.dati.briefing || []).find((x) => x.data === g && x.per === S.ruolo);
   return h`${strisciaRegole()}${b && mem.leggi('briefingLetto') !== g ? h`<section class="briefing"><header><h2>Il briefing di oggi</h2><button class="nudo" data-az="briefing-letto" aria-label="Chiudi il briefing">${icona('x')}</button></header><p class="grande">${b.sintesi}</p>
@@ -527,6 +544,7 @@ function passiIniziali() {
     ['Aggiungere la chiave di Claude o Gemini', 'Facoltativa: bozze, traduzioni, pratiche da un testo.', geminiAttivo(), '#/impostazioni/campanaro'],
     ['Indicare la cartella degli allegati', 'Foto, biografie e documenti che servono spesso.', !!i.allegatiId, '#/impostazioni/posta'],
     ['Scrivere la firma e le regole d’agenda', 'Nel Manuale, una volta sola.', firma, '#/manuale'],
+    ['Indicare la stanza per le chiamate', 'Una stanza fissa di Google Meet, per il filo diretto.', !!stanza(), '#/impostazioni/posta'],
     ['Attivare gli avvisi su questo dispositivo', '', push, '#/impostazioni'],
   ] : [
     ['Attivare gli avvisi su questo dispositivo', '', push, '#/impostazioni'],
@@ -1039,6 +1057,135 @@ function finestraFuori(a, e) {
   if (f) { e.preventDefault(); f.focus(); }
 }
 
+/* ---------- Filo diretto ---------- */
+const messaggi = () => vivi('messaggi'), nonLetti = () => (S.ruolo ? daLeggere(messaggi(), S.ruolo).length : 0);
+const stanza = () => stanzaMeet(impostazioni().stanza);
+const computer = () => !matchMedia('(pointer: coarse)').matches;
+const filoFuori = () => S.modo === 'condiviso' && !SOLO && computer();
+const guardaFilo = () => S.pagina === 'filo' && !document.hidden && document.hasFocus();
+/* La finestrella tiene un blocco finché è aperta: così l'app sa che c'è e non suona due volte. */
+if (SOLO) navigator.locks?.request('squilla-filo', () => new Promise(() => {}));
+const filoAltrove = async () => { if (SOLO) return false; try { return (await navigator.locks.query()).held.some((l) => l.name === 'squilla-filo'); } catch { return false; } };
+let finestrella = null;
+function apriFilo(e) {
+  if (finestrella && !finestrella.closed) { e?.preventDefault(); return finestrella.focus(); }
+  const w = 420, t = Math.min(720, screen.availHeight - 80);
+  finestrella = open('./?filo', 'squilla-filo', `popup,width=${w},height=${t},left=${Math.max(0, screen.availWidth - w - 24)},top=40`);
+  if (finestrella) { e?.preventDefault(); finestrella.focus(); } else location.hash = '#/filo';
+}
+const inviaFilo = (dati, id = nuovoId()) => scrivi([{ in: 'messaggi', id, dati: { letto: false, avviso: 'attesa', ...dati } }]);
+function segnaLetti() {
+  if (!S.ruolo || !guardaFilo()) return;
+  const l = daLeggere(messaggi(), S.ruolo).filter((m) => statoChiamata(m) !== 'squilla');
+  if (l.length) scrivi(l.slice(0, 200).map((m) => ({ in: 'messaggi', id: m.id, esiste: true, dati: { letto: true } })));
+}
+addEventListener('focus', segnaLetti); document.addEventListener('visibilitychange', segnaLetti);
+async function avvisoLocale(titolo, corpo) {
+  if (!document.hidden || !('Notification' in self) || Notification.permission !== 'granted') return;
+  const r = await navigator.serviceWorker?.getRegistration();
+  r?.showNotification(titolo, { body: corpo, icon: 'icons/icona-notifica-192.png', badge: 'icons/distintivo-96.png', tag: titolo + corpo, data: './#/filo' });
+}
+async function novitaFilo(prima, dopo) {
+  const gia = new Map(prima.map((x) => [x.id, x])), chi = nome(altro());
+  const nuovi = dopo.filter((x) => !gia.has(x.id) && x.creatoDa === altro() && x.tipo !== 'chiamata' && Date.now() - new Date(x.creatoIl) < 864e5);
+  for (const x of dopo) {
+    const v = gia.get(x.id);
+    if (v?.stato === 'squilla' && x.creatoDa === S.ruolo && x.aggiornatoDa === altro() && !await filoAltrove()) {
+      if (x.stato === 'risposta') avviso(`${chi} ha risposto.`); if (x.stato === 'rifiutata') avviso(`${chi} non può rispondere ora.`);
+    }
+  }
+  if (!nuovi.length || await filoAltrove()) return;
+  const u = inOrdine(nuovi).pop();
+  if (S.pagina !== 'filo') avviso(nuovi.length > 1 ? `${nuovi.length} messaggi da ${chi}` : `${chi}: ${titoloDa(u.testo).slice(0, 90)}`, { vai: '#/filo' });
+  suona(); avvisoLocale(nuovi.length > 1 ? `${nuovi.length} messaggi da ${chi}` : chi, u.testo.slice(0, 140));
+}
+/* La chiamata in arrivo sta in una finestra propria, sopra a tutto. Chiuderla la silenzia soltanto. */
+const SQUILLO = document.createElement('dialog'); SQUILLO.id = 'squillo'; SQUILLO.setAttribute('aria-labelledby', 'chi-chiama'); document.body.append(SQUILLO);
+let battaglio = 0, scade = 0;
+const nellaStanza = (testo, ic, az, id, primo) => (S.modo === 'prova' ? h`<button type="button" class="b ${primo ? 'primo' : ''}" data-az="${az}" data-id="${id}">${icona(ic)}${testo}</button>` : h`<a class="b ${primo ? 'primo' : ''}" href="${contoGoogle(stanza())}" target="_blank" rel="noopener" data-finestra="squilla-meet" data-az="${az}" data-id="${id}">${icona(ic)}${testo}</a>`);
+async function guardaChiamata() {
+  const m = S.ruolo && inArrivo(messaggi(), S.ruolo);
+  clearTimeout(scade); if (S.ruolo && messaggi().some((x) => statoChiamata(x) === 'squilla')) scade = setTimeout(() => { guardaChiamata(); disegna(); }, 15e3);
+  if (!m || S.zitta === m.id || (!stanza() && S.modo !== 'prova')) { clearInterval(battaglio); battaglio = 0; if (SQUILLO.open) SQUILLO.close(); return; }
+  if (SQUILLO.open && SQUILLO.dataset.id === m.id) return;
+  SQUILLO.dataset.id = m.id;
+  SQUILLO.innerHTML = h`<div class="onde" aria-hidden="true">${icona(m.modo === 'video' ? 'video' : 'phone')}</div><h2 id="chi-chiama" tabindex="-1" autofocus>${nome(altro())} la chiama</h2><p>${m.modo === 'video' ? 'Videochiamata' : 'Chiamata a voce: in Meet tenga spenta la videocamera'}</p>
+    <div class="riga">${nellaStanza('Rispondi', m.modo === 'video' ? 'video' : 'phone', 'chiama-rispondi', m.id, true)}<button type="button" class="b" data-az="chiama-no" data-id="${m.id}">Non ora</button></div>`;
+  if (!SQUILLO.open) SQUILLO.showModal(); $('h2', SQUILLO).focus();
+  avvisoLocale(`${nome(altro())} la chiama`, 'Tocchi per rispondere.');
+  clearInterval(battaglio); battaglio = 0; if (await filoAltrove() || !SQUILLO.open) return;
+  let n = 0; suona(); battaglio = setInterval(() => { suona(); if ((n += 1) > 20) { clearInterval(battaglio); battaglio = 0; } }, 2200);
+}
+SQUILLO.addEventListener('close', () => { S.zitta = SQUILLO.dataset.id; clearInterval(battaglio); battaglio = 0; });
+function esitoChiamata(id, stato) {
+  if (SQUILLO.open) SQUILLO.close();
+  const m = trova('messaggi', id); if (m?.stato !== 'squilla') return;
+  scrivi([{ in: 'messaggi', id, esiste: true, dati: { stato, ...(m.creatoDa === S.ruolo ? {} : { letto: true }) } }]);
+}
+function chiama(modo) {
+  const ops = messaggi().filter((m) => m.creatoDa === S.ruolo && m.stato === 'squilla').map((m) => ({ in: 'messaggi', id: m.id, esiste: true, dati: { stato: 'annullata' } }));
+  S.inFondo = true;
+  scrivi([...ops, { in: 'messaggi', id: nuovoId(), dati: { tipo: 'chiamata', modo, stato: 'squilla', testo: '', letto: false, avviso: 'attesa' } }]);
+  avviso(S.modo === 'prova' ? `Nella prova la stanza non si apre. Passi a ${nome(altro())} per vedere la chiamata in arrivo.` : `Chiamo ${nome(altro())}. ${modo === 'voce' ? 'In Meet tenga spenta la videocamera.' : ''}`);
+}
+const segnaFatto = (m, testo, vai) => { scrivi([{ in: 'messaggi', id: m.id, esiste: true, dati: { fatto: { testo, vai } } }]); avviso(`Aggiunto: ${testo.toLowerCase()}.`); };
+function azioniMessaggio(m) {
+  const v = (az, ic, t, s) => h`<button data-az="${az}" data-id="${m.id}">${icona(ic)}<span><strong>${t}</strong>${s ? h`<small>${s}</small>` : ''}</span></button>`;
+  FIN.innerHTML = h`<div class="scelta"><header><h2>Dal messaggio</h2><button class="nudo" data-chiudi aria-label="Chiudi">${icona('x')}</button></header>
+    ${v('filo-attivita', 'list-checks', 'Fanne un’attività', 'Riconosce data, ora e persona')}${v('filo-decisione', 'bell', S.ruolo === 'assistente' ? 'Chiedi una decisione' : 'Fanne una questione', 'Finisce fra le decisioni')}${v('filo-pratica', 'folder-open', 'Portalo in una pratica', 'Compare fra gli scambi')}${v('filo-copia', 'copy', 'Copia il testo')}${m.creatoDa === S.ruolo ? v('filo-cancella', 'trash-2', 'Cancella') : ''}</div>`;
+  FIN.showModal();
+}
+function inPratica(m) {
+  finestra('Porta in una pratica', h`<blockquote>${righe(m.testo)}</blockquote><label>Pratica<select name="praticaId" required>${opzioni({ ...elencoPratiche(), '': 'Scelga' }, '')}</select></label>`, 'Porta', (v) => {
+    const p = trova('pratiche', v.praticaId); if (!p) return false;
+    scrivi([{ in: 'commenti', id: nuovoId(), dati: { praticaId: p.id, testo: m.creatoDa === S.ruolo ? m.testo : `${nome(m.creatoDa)}, dal filo diretto: ${m.testo}` } }], voce('ha portato un messaggio nella pratica', p.titolo, p.id));
+    segnaFatto(m, 'Pratica', `#/pratica/${p.id}`); return true;
+  });
+}
+const oraDi = (s) => { const d = new Date(s); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+function rigaMessaggio(m, ultimoMio) {
+  const mio = m.creatoDa === S.ruolo, st = statoChiamata(m), chi = nome(m.creatoDa);
+  if (m.tipo === 'chiamata') {
+    const persa = ['persa', 'annullata'].includes(st) || (st === 'rifiutata' && !mio), cosa = m.modo === 'video' ? 'videochiamata' : 'chiamata';
+    const detto = st === 'squilla' ? (mio ? `Chiamo ${nome(altro())}…` : `${chi} la chiama`) : st === 'risposta' ? `${cosa[0].toUpperCase()}${cosa.slice(1)} di ${mio ? nome(S.ruolo) : chi}` : mio ? (st === 'rifiutata' ? `${nome(altro())} non poteva rispondere` : `Nessuna risposta alla ${cosa}`) : `Ha perso una ${cosa} di ${chi}`;
+    return h`<li class="telefonata ${persa ? 'persa' : ''} ${st === 'squilla' ? 'viva' : ''}">${icona(persa ? 'phone-missed' : m.modo === 'video' ? 'video' : 'phone')}<span>${detto}</span><time>${oraDi(m.creatoIl)}</time>${st === 'squilla' ? mio ? h`<button class="b" data-az="chiama-annulla" data-id="${m.id}">Annulla</button>` : nellaStanza('Rispondi', 'phone', 'chiama-rispondi', m.id, true) : ''}</li>`;
+  }
+  return h`<li class="fumetto ${mio ? 'mio' : ''} ${m.segue ? 'segue' : ''}"><div><span class="muto">${chi}:</span><p>${conLink(m.testo)}</p>${m.fatto?.testo && /^#\//.test(m.fatto.vai) ? h`<a class="fatto" href="${m.fatto.vai}">${icona('check')}${m.fatto.testo}</a>` : ''}<time>${oraDi(m.creatoIl)}${m.id === ultimoMio ? h`<span>${m.letto ? 'Letto' : 'Inviato'}</span>` : ''}</time></div><button class="nudo" data-az="filo-azioni" data-id="${m.id}" aria-label="Azioni sul messaggio">${icona('ellipsis')}</button></li>`;
+}
+function vListaFilo() {
+  const l = messaggi(), ultimo = inOrdine(l.filter((m) => m.creatoDa === S.ruolo && m.tipo !== 'chiamata')).pop()?.id;
+  return l.length ? perGiorno(l).map(({ giorno, messaggi: v }) => h`<li class="data"><h2>${D.dataBreve(giorno, oggi())}</h2></li>${v.map((m) => rigaMessaggio(m, ultimo))}`) : h`<li class="quieto">Qui vi scrivete e vi chiamate. I messaggi restano fra voi due.</li>`;
+}
+function vChiamate() {
+  if (stanza() || S.modo === 'prova') return ['voce', 'video'].map((v) => { const t = v === 'voce' ? 'Chiama' : 'Video', ic = v === 'voce' ? 'phone' : 'video'; return S.modo === 'prova' ? h`<button class="b" data-az="chiama" data-v="${v}">${icona(ic)}${t}</button>` : h`<a class="b" href="${contoGoogle(stanza())}" target="_blank" rel="noopener" data-finestra="squilla-meet" data-az="chiama" data-v="${v}">${icona(ic)}${t}</a>`; });
+  return S.ruolo === 'titolare' ? h`<a class="b" href="#/impostazioni/posta">${icona('phone')}Prepara le chiamate</a>` : '';
+}
+function vFilo() {
+  if (S.filoChiuso) return h`${testa('Filo diretto')}${S.ruolo === 'titolare' ? strisciaRegole() : vuoto(`Il filo diretto si apre quando ${nome('titolare')} pubblica le nuove regole dell’archivio.`)}`;
+  return h`<div class="filo"><header class="testa filo-capo"><div><h1>${SOLO ? nome(altro()) : 'Filo diretto'}</h1>${SOLO ? '' : h`<p>Con ${nome(altro())}</p>`}</div><div class="riga">${vChiamate()}${filoFuori() ? h`<button class="nudo" data-az="filo-finestra" aria-label="Apri in una finestra a parte" title="Apri in una finestra a parte">${icona('external-link')}</button>` : ''}</div></header>
+    <ol id="filo-lista" tabindex="0" aria-label="Messaggi">${vListaFilo()}</ol>
+    <form data-invio="filo" class="filo-scrivi"><label class="muto" for="filo-testo">Messaggio per ${nome(altro())}</label><textarea id="filo-testo" name="testo" data-tieni rows="1" maxlength="${LUNGO}" required placeholder="Scriva a ${nome(altro())}"></textarea><button class="b primo" aria-label="Invia">${icona('arrow-up')}</button></form></div>`;
+}
+function posizioneFilo() { const l = $('#filo-lista'); return l && { alto: l.scrollTop, fondo: l.scrollHeight - l.scrollTop - l.clientHeight < 80 }; }
+function dopoFilo(p) { const l = $('#filo-lista'); if (!l) return; l.scrollTop = !p || p.fondo || S.inFondo ? l.scrollHeight : p.alto; S.inFondo = false; }
+/* Mentre si scrive si aggiorna solo l'elenco: rifare il campo chiuderebbe la tastiera del telefono. */
+function aggiornaFilo() {
+  const c = $('#filo-testo'); if (S.pagina !== 'filo' || !c || document.activeElement !== c || S.filoChiuso) return false;
+  const p = posizioneFilo(); $('#filo-lista').innerHTML = pezzo(vListaFilo()); dopoFilo(p); segnaContatore(); return true;
+}
+document.addEventListener('keydown', (e) => { if (e.target.id === 'filo-testo' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && computer()) { e.preventDefault(); e.target.form.requestSubmit(); } });
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-filo]'); if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey) return apriFilo(e);
+  /* Dalla finestrella le pagine si aprono nell'app, non al posto della conversazione. */
+  const v = SOLO && e.target.closest('a[href^="#/"]'); if (!v) return;
+  e.preventDefault(); const p = opener; if (p && !p.closed) { p.location.hash = v.getAttribute('href'); p.focus(); } else open('./' + v.getAttribute('href'), '_blank');
+});
+function vStanza() {
+  const mio = S.ruolo === 'titolare', s = stanza();
+  return h`<section class="carta"><h2>Filo diretto</h2><p>${s ? h`Le chiamate si aprono in <a href="${contoGoogle(s)}" target="_blank" rel="noopener">${s.replace('https://', '')}</a>.` : mio ? 'Per chiamarvi serve una stanza di Google Meet, sempre la stessa.' : `Per chiamarvi serve una stanza di Google Meet: la indica ${nome('titolare')}.`}</p>
+    ${mio && !S.regoleVecchie ? h`<details ${new Html(s ? '' : 'open')}><summary>${s ? 'Cambia stanza' : 'Come prepararla'}</summary><ol class="passi"><li>Apra <a href="${contoGoogle('https://meet.google.com/')}" target="_blank" rel="noopener">Google Meet</a>.</li><li>Prema “Nuova riunione”, poi “Crea una riunione per dopo”.</li><li>Copi l’indirizzo e lo incolli qui.</li></ol><form data-invio="stanza"><label>Indirizzo della stanza<input name="stanza" id="s-stanza" data-tieni autocomplete="off" value="${s}" placeholder="https://meet.google.com/abc-defg-hij"></label><button class="b">Salva</button></form></details>` : ''}</section>`;
+}
+
 /* ---------- Posta: la casella di chi usa l'app ---------- */
 const caselle = new Map();
 function casella() { const k = `${S.modo} ${S.ruolo}`; if (!caselle.has(k)) caselle.set(k, S.modo === 'condiviso' ? new Casella() : new CasellaProva('io@example.org')); return caselle.get(k); }
@@ -1303,7 +1450,7 @@ function vImpostazioni() {
   <section class="carta"><h2>Informazioni</h2>${vVersione()}<p>© 2026 Paolo Benanti. Uso non commerciale secondo la licenza PolyForm Noncommercial 1.0.0. Per la licenza: <a href="mailto:info@paolobenanti.com">info@paolobenanti.com</a>.</p><p class="nota">L’icona e la schermata d’avvio sono una stilizzazione del disegno di Michelangelo per la piazza del Campidoglio.</p>${self.SQUILLA_PROVA ? '' : h`<p><a href="${guidaUrl()}" target="_blank" rel="noopener">Guida all’uso</a></p>`}</section>`,
     posta: () => (cond ? h`<section class="carta"><h2>Posta</h2>${S.ruolo === 'titolare' ? (postaAttiva() ? h`<p>${S.errorePosta || `Collegata. Le mail con l’etichetta “${ETICHETTA}” diventano pratiche quando Squilla è aperta su questo dispositivo. L’app vede oggetto, mittente e date, non il testo.`}</p><div class="riga"><button class="b" data-az="guarda-posta">${icona('mail')}Controlla ora</button><button class="b" data-az="scollega-posta">Scollega la posta</button></div>` : h`<p>Le mail con l’etichetta “${ETICHETTA}” possono diventare pratiche, e le risposte approvate partire dalla sua casella. L’app vede oggetto, mittente e date, non il testo.</p><div class="riga"><button class="b" data-az="collega-posta">${icona('mail')}Collega la posta</button></div>`)
     : h`<p>Per aprire le mail dalle pratiche, entri in Gmail nella casella delegata di ${nome('titolare')}, copi l’indirizzo dalla barra del browser e lo incolli qui.</p><form data-invio="casella"><label>Indirizzo della casella delegata<input name="casella" type="url" placeholder="https://mail.google.com/mail/u/0/d/…" value="${mem.leggi('casella')}"></label><button class="b">Salva</button></form>`}</section>
-  ${vAgende()}${vInvio()}` : vuoto('Nella prova posta e agende sono finte: qui non c’è nulla da impostare.')),
+  ${vStanza()}${vAgende()}${vInvio()}` : vuoto('Nella prova posta e agende sono finte: qui non c’è nulla da impostare.')),
     campanaro: () => vCampanaro(),
     dati: () => h`${S.ruolo === 'titolare' ? h`<section class="carta"><h2>Copia di sicurezza</h2>${cond && scriptDa('0.6.0') ? vCopie() : h`<p>Scarica un file con tutti i dati, comprese le note riservate.</p>`}<div class="riga">${cond && scriptDa('0.6.0') ? h`<button class="b" data-az="copia-ora">Fai una copia adesso</button>` : ''}${self.SQUILLA_PROVA ? '' : h`<button class="b" data-az="esporta">${icona('download')}Scarica i dati</button>`}${cond ? '' : h`<button class="b" data-az="azzera">Rimetti i dati di esempio</button>`}</div></section>` : ''}
   ${cond ? h`<section class="carta"><h2>Altri dispositivi</h2><p>Con questo codice si collega un altro PC, Mac o telefono, oppure il dispositivo di ${nome(altro())}. Non contiene password: per entrare serve comunque uno dei due account.</p><div class="riga"><button class="b" data-az="copia-codice">${icona('copy')}Copia il codice</button><button class="b" data-az="copia-link">${icona('link')}Copia l’indirizzo</button></div></section>
@@ -1335,9 +1482,9 @@ function finestraNuova() {
     <button data-az="nuova-decisione">${icona('bell')}<span><strong>Decisione</strong><small>${S.ruolo === 'assistente' ? 'Una domanda a cui serve una risposta' : 'Una questione da non lasciare in sospeso'}</small></span></button></div>`;
   FIN.showModal();
 }
-function finestraAttivita(a, praticaId) {
+function finestraAttivita(a, praticaId, testo, fatto) {
   finestra(a ? 'Attività' : 'Nuova attività', h`
-    <label>Che cosa<input name="titolo" required autofocus autocomplete="off" value="${a?.titolo}">${a ? '' : h`<small>Può scrivere anche data, ora e persona: “domani alle 15 @assistente”.</small>`}</label>
+    <label>Che cosa<input name="titolo" required autofocus autocomplete="off" value="${a?.titolo || testo}">${a ? '' : h`<small>Può scrivere anche data, ora e persona: “domani alle 15 @assistente”.</small>`}</label>
     <div class="due"><label>Chi<select name="responsabile">${opzioni(persone(), a?.responsabile || S.ruolo)}</select></label><label>Pratica<select name="praticaId">${opzioni(elencoPratiche(), a?.praticaId || praticaId)}</select></label></div>
     <div class="due"><label>Entro<input type="date" name="scadenza" value="${a?.scadenza}"></label><label>Ora<input type="time" name="ora" value="${a?.ora}"></label></div>
     <div class="due"><label>Si ripete<select name="ricorrenza">${opzioni(D.RICORRENZE, a?.ricorrenza)}</select></label><label>In attesa di<input name="attesaDi" autocomplete="off" placeholder="chi deve rispondere" value="${a?.attesaDi}"></label></div>
@@ -1346,6 +1493,7 @@ function finestraAttivita(a, praticaId) {
     if (v.ora && !v.scadenza) v.scadenza = oggi();
     v.stato = a?.stato === 'fatta' ? 'fatta' : v.attesaDi ? 'attesa' : 'aperta';
     scrivi([{ in: 'attivita', id: a?.id || nuovoId(), dati: v }], voce(a ? 'ha modificato l’attività' : v.responsabile === S.ruolo ? 'ha aggiunto l’attività' : `ha affidato a ${nome(v.responsabile)}`, v.titolo, v.praticaId));
+    fatto?.();
   });
 }
 function finestraPratica(p0, bozza, fatto) {
@@ -1367,16 +1515,17 @@ function finestraPratica(p0, bozza, fatto) {
     return true;
   });
 }
-function finestraDecisione(praticaId, d) {
+function finestraDecisione(praticaId, d, testo, fatto) {
   const p = praticaId && trova('pratiche', praticaId), pre = p && ['ricevuto', 'valutazione'].includes(p.stato);
   finestra(d ? 'La questione' : S.ruolo === 'assistente' ? 'Chiedi una decisione' : 'Nuova questione', h`
-    <label>Domanda<input name="domanda" required autofocus autocomplete="off" value="${d?.domanda || (pre ? `Accettiamo: ${p.titolo}?` : '')}"></label>
+    <label>Domanda<input name="domanda" required autofocus autocomplete="off" value="${d?.domanda || testo || (pre ? `Accettiamo: ${p.titolo}?` : '')}"></label>
     <label>${S.ruolo === 'assistente' ? 'La mia proposta' : 'Elementi utili'}<textarea name="proposta" rows="4">${d?.proposta}</textarea></label>
     <div class="due"><label>Entro<input type="date" name="entro" value="${d?.entro}"></label><label>Pratica<select name="praticaId">${opzioni(elencoPratiche(), d?.praticaId || praticaId)}</select></label></div>
     <label class="interruttore"><input type="checkbox" name="accetta" ${new Html((d ? d.accetta : pre || !praticaId) ? 'checked' : '')}>Se la pratica è in valutazione, un sì la accetta e un no la declina</label>`, d ? 'Riproponi' : 'Metti in coda', (v) => {
     const id = d?.id || nuovoId(), q = v.praticaId && trova('pratiche', v.praticaId);
     scrivi([{ in: 'decisioni', id, dati: { ...v, accetta: !!v.accetta && !!v.praticaId, stato: 'attesa', vista: false, ...(d ? {} : { risposta: '' }) } },
       ...(q?.stato === 'ricevuto' ? [{ in: 'pratiche', id: q.id, dati: { stato: 'valutazione' } }] : [])], voce(d ? 'ha riproposto' : 'ha chiesto una decisione', v.domanda, v.praticaId));
+    fatto?.();
   });
 }
 function finestraVoce(m) {
@@ -1469,10 +1618,10 @@ const AZIONI = {
   async esci() { if (mem.leggi('push')) await fermaPush(); google.imposta(null); casella().imposta(null); mem.scrivi('agenda', null); S.fermi.forEach((f) => f()); S.fermi = []; await archivio.esci(); location.reload(); },
   nuova: finestraNuova,
   altro() {
-    const telefono = matchMedia('(max-width: 760px)').matches, l = [...(telefono ? LAVORO.slice(4) : []), ...STRUMENTI, ['impostazioni', 'Impostazioni', 'settings']];
+    const telefono = matchMedia('(max-width: 760px)').matches, l = [...(telefono ? LAVORO.filter((x) => !FONDO.includes(x)) : []), ...STRUMENTI, ['impostazioni', 'Impostazioni', 'settings']];
     FIN.innerHTML = h`<div class="scelta fitta"><header><h2>Altro</h2><button class="nudo" data-chiudi aria-label="Chiudi">${icona('x')}</button></header><button data-az="cerca">${icona('search')}<span><strong>Cerca</strong></span></button>${l.map(([k, t, i]) => k === 'calendario' ? voceCalendario(true) : h`<a href="#/${k}" data-chiudi>${icona(i)}<span><strong>${t}</strong></span></a>`)}${self.SQUILLA_PROVA ? '' : h`<a href="${guidaUrl()}" target="_blank" rel="noopener" data-chiudi>${icona('circle-help')}<span><strong>Guida</strong></span></a>`}</div>`; FIN.showModal();
   },
-  menu() { mem.scrivi('menu', menuRidotto() ? 'largo' : 'ridotto'); disegna(); setTimeout(() => $('[data-az=menu]')?.focus({ preventScroll: true })); },
+  menu() { document.activeElement?.blur(); mem.scrivi('menu', menuRidotto() ? 'largo' : 'ridotto'); disegna(); setTimeout(() => $('[data-az=menu]')?.focus({ preventScroll: true })); },
   strumenti() { mem.scrivi('strumenti', mem.leggi('strumenti') === false); disegna(); }, cerca: finestraCerca,
   'primi-passi-via'() { mem.scrivi('primiPassi', 'chiusi'); disegna(); },
   'nuova-attivita'() { finestraAttivita(null, S.pagina === 'pratica' ? S.id : ''); }, 'modifica-attivita'(b) { finestraAttivita(trova('attivita', b.dataset.id)); },
@@ -1572,6 +1721,16 @@ const AZIONI = {
     mem.scrivi('protezione', !!(r.riservate && r.cancellazione)); disegna();
     avviso(r.riservate && r.cancellazione ? 'Protezione attiva: entrambi i tentativi sono stati respinti.' : 'Attenzione: le regole dell’archivio non sono quelle di Squilla. Vanno pubblicate di nuovo.', { errore: !(r.riservate && r.cancellazione) });
   },
+  'filo-finestra'() { apriFilo(); },
+  'filo-azioni'(b) { azioniMessaggio(trova('messaggi', b.dataset.id)); },
+  'filo-attivita'(b) { const m = trova('messaggi', b.dataset.id); finestraAttivita(null, '', titoloDa(m.testo), () => segnaFatto(m, 'Attività', '#/attivita')); },
+  'filo-decisione'(b) { const m = trova('messaggi', b.dataset.id); finestraDecisione('', null, titoloDa(m.testo), () => segnaFatto(m, 'Decisione', '#/decisioni')); },
+  'filo-pratica'(b) { inPratica(trova('messaggi', b.dataset.id)); },
+  'filo-copia'(b) { copia(trova('messaggi', b.dataset.id).testo, 'Testo copiato.'); },
+  'filo-cancella'(b) { const id = b.dataset.id; conferma('Cancellare il messaggio?', `Sparisce anche per ${nome(altro())}.`, 'Cancella', () => scrivi([{ in: 'messaggi', id, via: true }])); },
+  chiama(b) { chiama(b.dataset.v); }, 'chiama-annulla'(b) { esitoChiamata(b.dataset.id, 'annullata'); },
+  'chiama-rispondi'(b) { esitoChiamata(b.dataset.id, 'risposta'); if (S.modo === 'prova') avviso('Nella prova la stanza non si apre.'); },
+  'chiama-no'(b) { esitoChiamata(b.dataset.id, 'rifiutata'); },
   esporta() {
     scaricaFile(JSON.stringify({ app: 'Squilla', versione: VERSIONE, esportatoIl: new Date().toISOString(), dati: S.dati }, null, 2), 'application/json', `squilla-${oggi()}.json`);
   },
@@ -1582,7 +1741,7 @@ document.addEventListener('click', (e) => {
   /* La finestra di Google va aperta dal clic, altrimenti il browser la blocca. */
   if (e.target.closest('a[href="#/posta"]') && S.modo === 'condiviso' && !casella().pronta) apriCasella();
 });
-document.addEventListener('click', (e) => { const b = e.target.closest('[data-az]'); if (b) { if (FIN.open && b.closest('.scelta')) FIN.close(); AZIONI[b.dataset.az]?.(b); } });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-az]'); if (b) { if (FIN.open && b.closest('.scelta')) FIN.close(); const fai = () => AZIONI[b.dataset.az]?.(b); b.tagName === 'A' ? setTimeout(fai) : fai(); } });
 
 const INVII = {
   verbale(f, v) {
@@ -1619,6 +1778,12 @@ const INVII = {
   },
   'cerca-posta'(f, v) { S.posta = { ...S.posta, q: v.q, vista: v.q ? '' : 'arrivo', fili: null }; if (S.id) location.hash = '#/posta'; else caricaPosta(true); },
   casella(f, v) { const c = M.leggiCasella(v.casella); if (v.casella && !c) return avviso('Non sembra l’indirizzo di una casella delegata: deve contenere “/d/”.', { errore: true }); mem.scrivi('casella', c || null); avviso('Salvato.'); },
+  stanza(f, v) {
+    const u = stanzaMeet(v.stanza);
+    if (v.stanza && !u) return avviso('Non sembra l’indirizzo di una stanza: ha la forma “https://meet.google.com/abc-defg-hij”.', { errore: true });
+    scrivi([{ in: 'servizio', id: 'impostazioni', dati: { stanza: u } }]); avviso(u ? 'Salvato: ora potete chiamarvi dal filo diretto.' : 'Stanza tolta.');
+  },
+  filo(f, v) { if (!v.testo) return; f.reset(); S.inFondo = true; inviaFilo({ tipo: 'testo', testo: v.testo }); $('#filo-testo')?.focus(); },
   veloce(f, v) {
     if (!v.riga) return;
     const r = D.leggiRiga(v.riga, oggi(), S.ruolo), chi = r.responsabile || S.ruolo, praticaId = f.dataset.id || '';

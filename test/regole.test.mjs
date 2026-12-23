@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { regole } from '../js/regole.js';
 const T = 'capo@example.org', A = 'staff@example.org', testo = regole(T, A);
-const js = (e) => e.replace(/(\w+(?:\(\))?(?:\.\w+)*) in (\[[^\]]*\])/g, '$2.includes($1)').replace(/ == /g, ' === ');
+const js = (e) => e.replace(/(\w+(?:\(\))?(?:\.\w+)*) in (\[[^\]]*\])/g, '$2.includes($1)').replace(/ == /g, ' === ').replace(/(\w+\(\)\.\w+) is string/g, "typeof $1 === 'string'").replace(/\.size\(\)/g, '.length');
 const funzioni = [...testo.matchAll(/function (\w+)\((\w*)\) \{\s*return ([\s\S]*?);\s*\}/g)].map(([, n, a, c]) => `const ${n}=(${a})=>(${js(c)});`).join('\n');
 const permessi = {};
 for (const [, r, corpo] of testo.matchAll(/match \/(\w+)\/\{id\} \{([\s\S]*?)\n    \}/g)) {
@@ -22,7 +22,7 @@ test('entrano solo i due account verificati', () => {
     assert.ok(!puo('altro@example.org', op, r, { stato: 'attesa' }, { stato: 'attesa' })); assert.ok(!puo(null, op, r, {}, {}));
     assert.ok(!puo(T, op, r, {}, {}, { email_verified: false })); assert.ok(!puo(T, op, r, {}, {}, { firebase: { sign_in_provider: 'password' } }));
   }
-  assert.equal(Object.keys(permessi).length, 15);
+  assert.equal(Object.keys(permessi).length, 16);
 });
 test('note riservate e cancellazioni', () => {
   for (const op of ['read', 'create', 'update', 'delete']) { assert.ok(!puo(A, op, 'riservate', {}, {})); assert.ok(puo(T, op, 'riservate', {}, {})); }
@@ -52,4 +52,11 @@ test('verbali e richieste', () => {
   assert.ok(!puo(A, 'read', 'verbali', { condiviso: false }, {})); assert.ok(puo(A, 'read', 'verbali', { condiviso: true }, {})); assert.ok(puo(T, 'read', 'verbali', { condiviso: false }, {}));
   assert.ok(!puo(A, 'update', 'verbali', { condiviso: false }, { condiviso: true })); assert.ok(!puo(A, 'update', 'verbali', { condiviso: true }, { condiviso: false })); assert.ok(!puo(T, 'create', 'verbali', null, {}));
   assert.ok(!puo(A, 'read', 'richieste', { di: 'titolare' }, {})); assert.ok(!puo(A, 'create', 'richieste', null, { di: 'titolare', stato: 'attesa' })); assert.ok(puo(A, 'create', 'richieste', null, { di: 'assistente', stato: 'attesa' })); assert.ok(!puo(T, 'update', 'richieste', { di: 'titolare' }, { di: 'titolare' }));
+});
+test('filo diretto: nessuno scrive o corregge per l’altro', () => {
+  const m = (o) => ({ creatoDa: 'assistente', testo: 'ciao', letto: false, ...o });
+  assert.ok(puo(A, 'create', 'messaggi', null, m())); assert.ok(!puo(A, 'create', 'messaggi', null, m({ creatoDa: 'titolare' }))); assert.ok(!puo('x@example.org', 'read', 'messaggi', m(), {}));
+  assert.ok(puo(T, 'update', 'messaggi', m(), m({ letto: true }))); assert.ok(puo(T, 'update', 'messaggi', m(), m({ stato: 'risposta' })));
+  for (const chi of [T, A]) assert.ok(!puo(chi, 'update', 'messaggi', m(), m({ testo: 'altro' })));
+  assert.ok(puo(A, 'delete', 'messaggi', m(), {})); assert.ok(!puo(A, 'delete', 'messaggi', m({ creatoDa: 'titolare' }), {})); assert.ok(puo(T, 'delete', 'messaggi', m(), {}));
 });

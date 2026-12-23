@@ -71,6 +71,16 @@ service cloud.firestore {
       allow delete: if titolare();
     }
 
+    // Filo diretto: nessuno scrive a nome dell'altro o cambia un testo già inviato.
+    match /messaggi/{id} {
+      allow read: if membro();
+      allow create: if membro() && nuovo().creatoDa == ruolo() && nuovo().letto == false
+        && nuovo().testo is string && nuovo().testo.size() <= 4000;
+      allow update: if membro()
+        && nuovo().diff(vecchio()).affectedKeys().hasOnly(['letto', 'stato', 'fatto', 'aggiornatoIl', 'aggiornatoDa']);
+      allow delete: if titolare() || (membro() && vecchio().creatoDa == ruolo());
+    }
+
     // Note che l'assistente non può leggere, nemmeno fuori dall'app.
     match /riservate/{id} {
       allow read, write: if titolare();

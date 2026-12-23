@@ -1,6 +1,6 @@
 # Regole di stile
 
-Le scelte d’interfaccia della versione 0.8.0, con le fonti da cui vengono. Chi modifica l’app parte da qui.
+Le scelte d’interfaccia dalla versione 0.8.0, con le fonti da cui vengono. Chi modifica l’app parte da qui.
 
 ## Il menu
 
@@ -11,7 +11,7 @@ Le scelte d’interfaccia della versione 0.8.0, con le fonti da cui vengono. Chi
 | Sotto 1100 px parte ridotto | Lo spazio serve al contenuto |
 | Ridotto, mostra solo le voci di ogni giorno; il resto sta sotto “…” | La barra ridotta regge da tre a sette destinazioni ([SAP su Material 3](https://www.sap.com/design-system/fiori-design-android/v26-4/components/m3-standard-components/navigation-rail/usage)) |
 | Il nome compare al passaggio del mouse e con la tastiera; sugli schermi a tocco resta scritto sotto l’icona | Al tocco il passaggio del mouse non esiste |
-| Due gruppi: le voci di ogni giorno e “Strumenti”, che si chiude | Undici voci alla pari non si scorrono con lo sguardo |
+| Due gruppi: le voci di ogni giorno e “Strumenti”, che si chiude | Dodici voci alla pari non si scorrono con lo sguardo |
 
 ## Le schermate
 
@@ -22,6 +22,15 @@ Le scelte d’interfaccia della versione 0.8.0, con le fonti da cui vengono. Chi
 - **Le comunicazioni dell’app stanno in un solo riquadro.** Al massimo tre avvisi insieme.
 - **Tutto si raggiunge da Cerca**, con Ctrl K (⌘K). La scorciatoia è scritta nel campo.
 - **La guida si apre sulla parte che riguarda chi la apre.**
+
+## Filo diretto
+
+- **Una sola conversazione, sempre allo stesso posto**: nel menu, in basso sul telefono, in una finestrella sul computer.
+- **La barra in basso del telefono ha cinque voci**: Oggi, Decisioni, Filo diretto, Pratiche, Altro. Attività è in Altro, perché Oggi mostra già quelle in scadenza.
+- **La chat non trattiene ciò che va ricordato.** Ogni messaggio si può portare fra attività, decisioni o pratiche, e il messaggio lo segnala.
+- **Mentre si scrive, il campo non si tocca**: si aggiorna solo l’elenco, così la tastiera del telefono resta aperta.
+- **Una chiamata in arrivo sta sopra a tutto**, ma nessun pulsante è già selezionato: un Invio battuto per caso non risponde.
+- **Le chiamate usano Google Meet.** Sull’iPhone l’audio di un’app web si interrompe a schermo bloccato ([segnalazione ad Apple](https://developer.apple.com/forums/thread/774239)).
 
 ## Accessibilità
 

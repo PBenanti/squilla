@@ -3,7 +3,7 @@
 import { esempi } from './esempi.js';
 
 export const SERVIZIO = ['briefing', 'servizio', 'verbali', 'richieste'];
-export const RACCOLTE = ['pratiche', 'decisioni', 'attivita', 'file', 'manuale', 'commenti', 'tappe', 'spese', 'registro'];
+export const RACCOLTE = ['pratiche', 'decisioni', 'attivita', 'file', 'manuale', 'commenti', 'tappe', 'spese', 'messaggi', 'registro'];
 /* Arrivate con la 0.5.0: finché le regole sono quelle vecchie, l'archivio le rifiuta. */
 export const NUOVE = ['tappe', 'spese'];
 export const nuovoId = () => {
@@ -71,7 +71,7 @@ export class ArchivioCondiviso {
   }
   ascolta(raccolta, fn, errore) {
     const f = this.fb, c = f.collection(this.db, raccolta);
-    const q = raccolta === 'registro' ? f.query(c, f.orderBy('quando', 'desc'), f.limit(300)) : raccolta === 'briefing' ? f.query(c, f.where('per', '==', this.ruolo)) : raccolta === 'richieste' ? f.query(c, f.where('di', '==', this.ruolo)) : raccolta === 'verbali' && this.ruolo === 'assistente' ? f.query(c, f.where('condiviso', '==', true)) : c;
+    const q = raccolta === 'registro' ? f.query(c, f.orderBy('quando', 'desc'), f.limit(300)) : raccolta === 'messaggi' ? f.query(c, f.orderBy('creatoIl', 'desc'), f.limit(300)) : raccolta === 'briefing' ? f.query(c, f.where('per', '==', this.ruolo)) : raccolta === 'richieste' ? f.query(c, f.where('di', '==', this.ruolo)) : raccolta === 'verbali' && this.ruolo === 'assistente' ? f.query(c, f.where('condiviso', '==', true)) : c;
     return f.onSnapshot(q, { includeMetadataChanges: false }, (s) => {
       const v = s.docs.map((d) => {
         const x = d.data({ serverTimestamps: 'estimate' });

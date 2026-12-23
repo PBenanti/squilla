@@ -1,7 +1,7 @@
 /* Squilla: Copyright (c) 2026 Paolo Benanti. Licenza PolyForm Noncommercial 1.0.0. Vedi LICENSE.md. */
 /* Prima la rete, così l'app si aggiorna da sola; la copia locale serve quando manca la connessione. */
-const CACHE = 'squilla-v16';
-const FILE = ['./', 'index.html', 'stile.css', 'manifest.webmanifest', 'js/app.js', 'js/dominio.js', 'js/archivio.js', 'js/google.js', 'js/posta.js', 'js/campanaro.js', 'js/versione.js', 'js/modelli.js', 'js/gmail.js', 'js/regole.js', 'js/viaggi.js', 'js/bilancio.js', 'js/briefing.js', 'js/verbali.js', 'js/gemini.js', 'js/esempi.js', 'js/simboli.js', 'vendor/firebase.js',
+const CACHE = 'squilla-v17';
+const FILE = ['./', 'index.html', 'stile.css', 'manifest.webmanifest', 'js/app.js', 'js/filo.js', 'js/dominio.js', 'js/archivio.js', 'js/google.js', 'js/posta.js', 'js/campanaro.js', 'js/versione.js', 'js/modelli.js', 'js/gmail.js', 'js/regole.js', 'js/viaggi.js', 'js/bilancio.js', 'js/briefing.js', 'js/verbali.js', 'js/gemini.js', 'js/esempi.js', 'js/simboli.js', 'vendor/firebase.js',
   'vendor/fonts/alegreya-sans-latin-400-normal.woff2', 'vendor/fonts/alegreya-sans-latin-500-normal.woff2', 'vendor/fonts/alegreya-sans-latin-700-normal.woff2', 'vendor/fonts/marcellus-latin-400-normal.woff2',
   'icons/favicon-32.png', 'icons/favicon-notifica-32.png', 'icons/icona-192.png', 'icons/icona-notifica-192.png', 'icons/distintivo-96.png', 'icons/icona.svg', 'icons/icona-notifica.svg', 'guida.html', 'configurazione.html'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILE)).then(() => self.skipWaiting())));
@@ -28,5 +28,9 @@ self.addEventListener('push', (e) => {
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const meta = new URL(e.notification.data || './', self.registration.scope).href;
-  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((c) => (c[0] ? c[0].focus().then((w) => w.navigate(meta)) : self.clients.openWindow(meta))));
+  /* La finestrella del filo diretto resta tale: gli altri avvisi si aprono nell'app. */
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((c) => {
+    const nelFilo = (x) => new URL(x.url).searchParams.has('filo'), solo = meta.endsWith('#/filo') && c.find(nelFilo), app = c.find((x) => !nelFilo(x));
+    return solo ? solo.focus() : app ? app.focus().then((w) => w.navigate(meta)) : self.clients.openWindow(meta);
+  }));
 });

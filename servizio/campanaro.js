@@ -39,7 +39,8 @@ function ogniMinuto() {
     /* Se qualcuno sta lavorando, si resta in ascolto per il resto del minuto: la richiesta successiva non deve aspettare. */
     let lavoro = 0, ultima = Date.now();
     prova('richieste', () => { lavoro = richieste_(p, imp); });
-    while (lavoro !== 0 && Date.now() - ora < 48e3 && Date.now() - ultima < 24e3) { Utilities.sleep(4000); prova('richieste', () => { if (richieste_(p, imp)) ultima = Date.now(); }); }
+    prova('filo', () => { lavoro += filo_(imp); });
+    while (lavoro !== 0 && Date.now() - ora < 48e3 && Date.now() - ultima < 24e3) { Utilities.sleep(4000); prova('richieste', () => { if (richieste_(p, imp)) ultima = Date.now(); }); prova('filo', () => { if (filo_(imp)) ultima = Date.now(); }); }
     if (errori.length || ora - Number(p.getProperty('battitoAl') || 0) > 10 * 60e3) { p.setProperty('battitoAl', String(ora)); prova('battito', () => battito_(errori.join(' | ').slice(0, 400))); }
   } finally { chiave.releaseLock(); }
 }
@@ -134,6 +135,24 @@ function avvisa_(ruolo, a) {
       if (e.stato === 404) scrivi_([{ delete: `${BASE_}/dispositivi/${x.id}` }]); else throw e;
     }
   });
+}
+/* Filo diretto: avvisa dei messaggi non ancora letti. Restituisce quanti ne aspettavano, così lo script resta in ascolto. */
+function filo_(imp) {
+  if (silenzio_(imp, adesso_().ora)) return 0;
+  const tutti = cerca_('messaggi', [['avviso', 'EQUAL', 'attesa']], null, 100), ora = Date.now(), eta = (m) => ora - new Date(m.creatoIl);
+  /* Chi ha la conversazione davanti la segna letta in un paio di secondi: i messaggi appena scritti aspettano il giro dopo. */
+  const l = tutti.filter((m) => m.tipo === 'chiamata' || m.letto || eta(m) > 5e3 || eta(m) < 0).sort((a, b) => String(a.creatoIl).localeCompare(String(b.creatoIl)));
+  if (!l.length) return tutti.length;
+  scrivi_(l.map((m) => ({ ...scrittura_('messaggi', m.id, { avviso: '' }), currentDocument: { exists: true } })));
+  ['titolare', 'assistente'].forEach((ruolo) => {
+    const miei = l.filter((m) => m.creatoDa !== ruolo && !m.letto), chi = CONFIG.nomi[ruolo === 'titolare' ? 'assistente' : 'titolare'];
+    const testi = miei.filter((m) => m.tipo !== 'chiamata'), c = miei.filter((m) => m.tipo === 'chiamata').pop();
+    if (testi.length) avvisa_(ruolo, { titolo: testi.length === 1 ? chi : `${testi.length} messaggi da ${chi}`, corpo: testi[testi.length - 1].testo.slice(0, 140), vai: '#/filo' });
+    if (!c || c.stato === 'risposta' || c.stato === 'rifiutata') return;
+    if (c.stato === 'squilla' && eta(c) < 3 * 60e3) avvisa_(ruolo, { titolo: `${chi} la chiama`, corpo: 'Tocchi per rispondere.', vai: '#/filo' });
+    else avvisa_(ruolo, { titolo: 'Chiamata persa', corpo: `${chi} ha provato a chiamarla.`, vai: '#/filo' });
+  });
+  return tutti.length;
 }
 /* Dieci minuti prima dell'ora indicata nell'attività. */
 function promemoria_(p) {
@@ -457,7 +476,7 @@ function leggiMail_(p) {
 }
 
 /* ---------- copie di sicurezza ---------- */
-const DA_COPIARE_ = ['pratiche', 'decisioni', 'attivita', 'file', 'manuale', 'commenti', 'tappe', 'spese', 'riservate', 'verbali', 'registro'];
+const DA_COPIARE_ = ['pratiche', 'decisioni', 'attivita', 'file', 'manuale', 'commenti', 'tappe', 'spese', 'messaggi', 'riservate', 'verbali', 'registro'];
 function cartellaCopie_() {
   const p = PropertiesService.getScriptProperties(), id = p.getProperty('cartellaCopie');
   if (id) { try { if (!chiama_(`${DRIVE_}/${id}?fields=id,trashed`).trashed) return id; } catch (e) { if (e.stato !== 404) throw e; } }
