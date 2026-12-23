@@ -15,7 +15,7 @@ test('Confronto fra versioni', () => {
 test('Lo script cambia solo insieme al suo numero', () => {
   const c = { firebase: { projectId: 'p' }, titolare: { nome: 'A', email: 'a@x.it' }, assistente: { nome: 'B', email: 'b@x.it' } };
   const s = montaCampanaro({ campanaro: leggi('servizio/campanaro.js'), dominio: leggi('js/dominio.js'), posta: leggi('js/posta.js'), viaggi: leggi('js/viaggi.js'), briefing: leggi('js/briefing.js'), verbali: leggi('js/verbali.js'), gemini: leggi('js/gemini.js') }, c, SCRIPT) + leggi('servizio/appsscript.json');
-  assert.equal(`${SCRIPT} ${createHash('sha256').update(s).digest('hex').slice(0, 16)}`, '0.7.0 b435cb000f524e29');
+  assert.equal(`${SCRIPT} ${createHash('sha256').update(s).digest('hex').slice(0, 16)}`, '0.9.0 184f0cd725d4f514');
 });
 test('Indirizzo dello script', () => {
   const id = 'A1b2C3d4E5f6G7h8I9j0K-_x', ok = `https://script.google.com/home/projects/${id}/edit`;

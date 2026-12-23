@@ -79,6 +79,14 @@ export function esempi() {
       v1: { titolo: 'Riunione di redazione', data: g(-1), url: 'https://example.org/verbale', praticaId: 'p4', stato: 'nuovo', condiviso: false, testo: 'Riepilogo\n\nLa redazione conferma l’uscita del volume in primavera. L’editore chiede il capitolo entro la fine del mese e propone una presentazione a marzo.\n\nPassaggi successivi\n\n- Mandare la bozza del capitolo\n- Verificare le date di marzo con la libreria', passi: [{ testo: 'Mandare la bozza del capitolo', responsabile: T, scadenza: g(9) }, { testo: 'Verificare le date di marzo con la libreria', responsabile: A, scadenza: '' }], ...base('servizio', 20) },
     },
     richieste: {},
+    messaggi: {
+      f1: { testo: 'Buongiorno. La fondazione di Valchiara chiede se può arrivare la sera prima.', tipo: 'testo', letto: true, avviso: '', ...base(A, 26) },
+      f2: { testo: 'Sì, volentieri. Cerchi un albergo vicino al teatro.', tipo: 'testo', letto: true, avviso: '', ...base(T, 25.8) },
+      f3: { testo: '', tipo: 'chiamata', modo: 'voce', stato: 'risposta', letto: true, avviso: '', ...base(A, 25) },
+      f4: { testo: 'Mandare la scheda biografica al Quaderno entro venerdì', tipo: 'testo', letto: true, avviso: '', fatto: { testo: 'Attività', vai: '#/attivita' }, ...base(T, 4) },
+      f5: { testo: 'Fatto. Aggiungo il programma: https://example.org/programma', tipo: 'testo', letto: false, avviso: '', ...base(A, 1) },
+      f6: { testo: 'Il relatore prima di lei ha rinunciato. Può parlare venti minuti in più?', tipo: 'testo', letto: false, avviso: '', ...base(A, 0.9) },
+    },
     servizio: { allegati: { cartellaId: 'esempio', voci: [{ id: 'esempio-foto-1', nome: 'Ritratto a colori.jpg', mime: 'image/jpeg', peso: 2400000, cartella: 'Foto' }, { id: 'esempio-foto-2', nome: 'Ritratto in bianco e nero.jpg', mime: 'image/jpeg', peso: 1900000, cartella: 'Foto' }, { id: 'esempio-bio-1', nome: 'Biografia breve', mime: 'application/vnd.google-apps.document', peso: 0, cartella: '' }, { id: 'esempio-bio-2', nome: 'Biography, short', mime: 'application/vnd.google-apps.document', peso: 0, cartella: '' }] }, stato: { battito: new Date().toISOString(), versione: 'prova', errore: '', gemini: true, motore: 'Claude' }, impostazioni: { briefingOra: '07:00' } },
     registro: {
       r1: { chi: A, quando: ora(5), azione: 'ha chiesto una decisione', oggetto: 'Accettiamo il Festival di Valchiara?', rif: 'p1' },

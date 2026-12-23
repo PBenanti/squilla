@@ -227,6 +227,21 @@ test('dopo una richiesta resta in ascolto nello stesso minuto', () => {
   const m = inMail(); let n = 0; m.G.dorme = () => { if ((n += 1) === 2) m.invia(); }; m.metti('richieste/z', { di: 'titolare', tipo: 'allegati', stato: 'attesa', creatoIl: '2026-12-23T09:00:30Z' });
   m.passa('2026-12-23T09:01:00Z'); assert.equal(m.G.spedite.length, 1); assert.ok(n < 14); const q = inMail(); q.G.dorme = () => assert.fail('non deve attendere'); q.passa('2026-12-23T09:01:00Z');
 });
+test('filo diretto: avvisa chi non ha letto, una volta, e resta in ascolto', () => {
+  const m = pulito(), msg = (id, di, quando, extra = {}) => m.metti('messaggi/' + id, { tipo: 'testo', testo: 'ciao ' + id, creatoDa: di, creatoIl: quando, letto: false, avviso: 'attesa', ...extra });
+  msg('a', 'assistente', '2026-12-23T09:00:40Z'); msg('b', 'titolare', '2026-12-23T09:00:41Z', { letto: true }); msg('c', 'assistente', '2026-12-23T09:00:59Z');
+  m.passa('2026-12-23T09:01:00Z'); assert.deepEqual(m.inviati.map((x) => x.slice(0, 3)), [['T', 'Anna', 'ciao a'], ['T', 'Anna', 'ciao c']]);
+  m.passa('2026-12-23T09:02:00Z'); assert.equal(m.inviati.length, 2);
+  msg('d', 'titolare', '2026-12-23T09:02:30Z'); msg('e', 'titolare', '2026-12-23T09:02:40Z'); m.passa('2026-12-23T09:03:00Z'); assert.deepEqual(m.inviati[2].slice(0, 3), ['A', '2 messaggi da Paolo $& "X"', 'ciao e']);
+  msg('f', 'titolare', '2026-12-23T09:04:00Z'); m.G.dorme = () => {}; const n = m.inviati.length; m.passa('2026-12-23T09:04:02Z'); assert.equal(m.inviati.length, n + 1);
+});
+test('filo diretto: chiamate in arrivo e perse, silenzio notturno', () => {
+  const m = pulito(), ch = (id, quando, stato) => m.metti('messaggi/' + id, { tipo: 'chiamata', modo: 'voce', testo: '', creatoDa: 'titolare', creatoIl: quando, letto: false, avviso: 'attesa', stato });
+  const prova = (quando, stato, atteso) => { m.inviati.length = 0; ch('z', '2026-12-23T09:00:00Z', stato); m.passa(quando); assert.equal(m.inviati[0]?.[1], atteso); };
+  prova('2026-12-23T09:01:00Z', 'squilla', 'Paolo $& "X" la chiama'); prova('2026-12-23T09:06:00Z', 'squilla', 'Chiamata persa'); prova('2026-12-23T09:01:00Z', 'annullata', 'Chiamata persa'); prova('2026-12-23T09:01:00Z', 'risposta', undefined);
+  m.metti('servizio/impostazioni', { briefing: false, silenzioDa: '21:30', silenzioA: '07:00' }); m.inviati.length = 0; ch('n', '2026-12-23T22:00:00Z', 'squilla');
+  m.passa('2026-12-23T22:01:00Z'); assert.equal(m.inviati.length, 0); assert.equal(m.doc('messaggi/n').avviso, 'attesa'); m.passa('2026-12-24T06:01:00Z'); assert.equal(m.inviati[0][1], 'Chiamata persa');
+});
 test('copia settimanale e ripristino', () => {
   const m = inMail(); m.metti('riservate/p', { testo: 'segreta' }); m.reg('titolare', 'ha risposto sì', 'x', '', '2026-12-20T09:00:00Z'); m.passa('2026-12-23T09:01:00Z'); m.passa('2026-12-29T09:01:00Z');
   let v = m.doc('servizio/copie').voci; assert.equal(v.length, 1); m.passa('2026-12-30T09:02:00Z'); v = m.doc('servizio/copie').voci; assert.equal(v.length, 2);

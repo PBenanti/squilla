@@ -18,9 +18,10 @@ SEMINA = """async ([ruolo, pieno]) => {
   d.briefing.agenda = { per: ruolo, tipo: 'agenda', eventi: JSON.stringify(ev), manca: !pieno };
   d.briefing.b1.sintesi = '3 impegni, il primo alle 10:00, 3 decisioni in attesa.'; d.briefing.b2.sintesi = '3 impegni, il primo alle 10:00.';
   d.servizio.stato = { battito: ora.toISOString(), versione: SCRIPT, errore: '', gemini: true, motore: 'Claude' };
-  d.servizio.impostazioni = pieno ? { briefingOra: '07:00', allegatiId: 'esempio-cartella', scriptUrl: 'https://script.google.com/home/projects/esempio-esempio-esempio-1/edit' } : { briefingOra: '07:00' };
+  d.servizio.impostazioni = pieno ? { briefingOra: '07:00', allegatiId: 'esempio-cartella', scriptUrl: 'https://script.google.com/home/projects/esempio-esempio-esempio-1/edit', stanza: 'https://meet.google.com/abc-defg-hij' } : { briefingOra: '07:00' };
   d.servizio.copie = { voci: [0, 7, 14].map((n) => ({ id: 'copia0000' + n, nome: 'a.json', quando: new Date(ora - n * 864e5 - 36e5).toISOString(), voci: 212 - n * 3 })) };
   if (pieno) Object.entries(MODELLI).forEach(([k, v]) => { d.manuale[k] = { ...v, creatoIl: ora.toISOString(), aggiornatoIl: ora.toISOString() }; }); else delete d.manuale.m4;
+  Object.values(d.messaggi).forEach((m, i) => { m.creatoIl = alle([9, 9, 10, 8, 9, 9][i], [12, 20, 5, 40, 5, 6][i], i < 3 ? -1 : 0).dateTime; });
   Object.keys(self.__D).forEach((k) => delete self.__D[k]); Object.assign(self.__D, d); self.__notif(); if (pieno) localStorage.setItem('squilla.primiPassi', '"chiusi"');
   setTimeout(() => { document.querySelector('#avvisi').innerHTML = ''; self.__notif(); }, 250);
 }"""
@@ -60,6 +61,8 @@ def main():
             vai(g, 'pratica/p6/viaggio'); scatta(g, 'viaggio')
             vai(g, 'dossier/p6'); scatta(g, 'dossier')
             vai(g, 'bilancio'); scatta(g, 'bilancio')
+            vai(g, 'filo'); g.evaluate("document.activeElement.blur()"); g.wait_for_timeout(200); g.hover('.fumetto >> nth=-1'); g.wait_for_timeout(100); numeri(g, [['[data-az=chiama]', 0, 0], ['[data-az=filo-finestra]', 2, 0], ['.fumetto .fatto', -26, 14], ['.filo-scrivi', 0, 12]]); scatta(g, 'filo')
+            vai(g, 'oggi'); g.evaluate("__D.messaggi.k1 = { testo: '', tipo: 'chiamata', modo: 'voce', stato: 'squilla', letto: false, creatoDa: 'assistente', aggiornatoDa: 'assistente', creatoIl: new Date().toISOString() }; __notif()"); g.wait_for_timeout(300); scatta(g, 'chiamata'); g.click('#squillo [data-az=chiama-no]'); g.evaluate("delete __D.messaggi.k1; __notif(); document.querySelector('#avvisi').innerHTML = ''"); g.wait_for_timeout(100)
             vai(g, 'impostazioni/campanaro'); scatta(g, 'campanaro')
             vai(g, 'impostazioni/dati'); g.locator('summary', has_text='Ripristina').click(); g.wait_for_timeout(100); scatta(g, 'copie')
             vai(g, 'impostazioni/posta'); scatta(g, 'invio')
@@ -67,7 +70,9 @@ def main():
             g.keyboard.press('Escape'); g.keyboard.press('Control+b'); g.wait_for_timeout(200); g.hover('.lato a[href="#/pratiche"]'); g.wait_for_timeout(100); scatta(g, 'menu-ridotto')
             g = apri('professore', pieno=False); vai(g, 'oggi'); g.evaluate("localStorage.setItem('squilla.briefingLetto', JSON.stringify(new Date().toLocaleDateString('sv')))"); g.reload(); g.wait_for_timeout(900)
             g.evaluate(SEMINA, ['titolare', False]); g.wait_for_timeout(500); scatta(g, 'primi-passi')
-            g = apri('professore', largo=390, alto=800, tocco=True); vai(g, 'decisioni'); scatta(g, 'telefono')
+            g = apri('professore', largo=390, alto=800, tocco=True); vai(g, 'decisioni'); scatta(g, 'telefono'); vai(g, 'filo'); scatta(g, 'filo-telefono')
+
+            g = apri('professore', largo=520, alto=640); g.goto(BASE + '?filo'); g.wait_for_timeout(1500); g.evaluate(SEMINA, ['titolare', True]); g.wait_for_timeout(500); scatta(g, 'filo-finestra')
 
             # chi assiste
             g = apri('assistente'); vai(g, 'oggi'); scatta(g, 'oggi-assistente')
@@ -87,4 +92,5 @@ def main():
     print('errori:', errori); [print(f.name, f.stat().st_size // 1024, 'kB') for f in sorted(fuori.glob('*.webp'))]
     sys.exit(bool(errori))
 
-main()
+if __name__ == '__main__':
+    main()
